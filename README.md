@@ -101,6 +101,24 @@ Evaluated on the full public 1240k dataset from Lazaridis, Alpaslan-Roodenberg e
 
 *\*Adjusted for the 1.08× difference in overall pruned panel size (`372,301` vs. `345,784` SNPs).*
 
+### Same benchmark on Human Origins sites
+
+To test a sparser array, the benchmark was rerun on the 593,124 autosomal Human Origins (v54.1) sites, extracted from the same dataset (`plink --extract`). Individuals, genotype calls, sample lists and settings are unchanged; 507,679 SNPs pass QC in both tools. `ldprio` pruned to 232,134 SNPs vs. 222,678 for PLINK in ~3 seconds, and re-running `plink --indep-pairwise 200 25 0.4` on the `ldprio` output prunes **0 SNPs**.
+
+| Natufian sample | Input calls | Standard PLINK | `ldprio` (`adaptive`) | Raw gain | Share-of-panel gain* |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `I1687_d` | 6,879 | 2,606 (37.9%) | **5,765 (83.8%)** | **+121%** | **2.12×** |
+| `I1685_d` | 8,095 | 3,102 (38.3%) | **6,451 (79.7%)** | **+108%** | **1.99×** |
+| `I0861_d` | 9,577 | 3,671 (38.3%) | **7,370 (77.0%)** | **+101%** | **1.93×** |
+| `I1069_published` | 14,481 | 5,442 (37.6%) | **10,457 (72.2%)** | **+92%** | **1.84×** |
+| `I1690_published` | 15,615 | 5,887 (37.7%) | **10,660 (68.3%)** | **+81%** | **1.74×** |
+| `I1072_d` | 65,350 | 24,864 (38.0%) | **39,782 (60.9%)** | **+60%** | **1.53×** |
+| **Mean share** | | **38.0%** | **73.7%** | | |
+
+*\*Adjusted for the 1.04× difference in overall pruned panel size (`232,134` vs. `222,678` SNPs).*
+
+Gains are smaller than on 1240k because PLINK already keeps more of each sample's sites on the sparser panel (38.0% vs. 31.3%), while `ldprio` keeps a similar share (73.7% vs. 72.3%).
+
 ## Choosing priority samples
 
 Nominated samples compete for the same LD blocks, and with the default `--weighting adaptive` the sample with fewer calls tends to win a contested block. Each sample you add therefore reduces the gain of the others, and adding samples **sparser** than the ones you care about costs the most.
