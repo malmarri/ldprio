@@ -1,6 +1,8 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use rayon::prelude::*;
+
 use crate::plink::{PriorityCalls, Variant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +123,6 @@ struct AdaptiveItem {
     is_tv: bool,
     prio_deg: usize,
     idx: usize,
-    ratio: f64,
     ver: u32,
 }
 
@@ -175,22 +176,24 @@ pub fn greedy_select(
         PriorityPool::Adaptive { cover, inv_cov } => {
             let n_prio = inv_cov.len();
             let mut k_kept = vec![0usize; n_prio];
+            let mut sample_w: Vec<f64> = inv_cov.to_vec();
             let mut version = vec![0u32; m];
+            let mut w_cache = vec![0.0f64; m];
 
-            let snp_weight = |u: usize, k_kept: &[usize]| -> f64 {
+            let snp_weight = |u: usize, sample_w: &[f64]| -> f64 {
                 cover[surviving[u]]
                     .iter()
-                    .map(|&s| inv_cov[s as usize] / ((k_kept[s as usize] + 1) as f64))
+                    .map(|&s| sample_w[s as usize])
                     .sum()
             };
 
-            let eval = |u: usize, k_kept: &[usize], blocked: &[bool]| -> (f64, usize) {
-                let w_u = snp_weight(u, k_kept);
+            let eval = |u: usize, sample_w: &[f64], blocked: &[bool]| -> (f64, usize) {
+                let w_u = snp_weight(u, sample_w);
                 let mut nb_w = 0.0f64;
                 let mut deg = 0usize;
                 for &v in &adj[u] {
                     if !blocked[v] && !cover[surviving[v]].is_empty() {
-                        nb_w += snp_weight(v, k_kept);
+                        nb_w += snp_weight(v, sample_w);
                         deg += 1;
                     }
                 }
@@ -201,18 +204,41 @@ pub fn greedy_select(
                 .filter(|&u| !cover[surviving[u]].is_empty())
                 .collect();
 
-            let mut heap = BinaryHeap::with_capacity(alive_prio.len());
-            for &u in &alive_prio {
-                let (ratio, deg) = eval(u, &k_kept, &blocked);
-                heap.push(AdaptiveItem {
-                    q_ratio: quantize_weight(ratio),
-                    is_tv: prefer_tv && variants[surviving[u]].is_tv,
-                    prio_deg: deg,
-                    idx: u,
-                    ratio,
-                    ver: 0,
-                });
-            }
+            let build_heap = |alive: &[usize],
+                              sample_w: &[f64],
+                              blocked: &[bool],
+                              version: &[u32],
+                              w_cache: &mut [f64]|
+             -> BinaryHeap<AdaptiveItem> {
+                for &v in alive {
+                    w_cache[v] = snp_weight(v, sample_w);
+                }
+                let items: Vec<AdaptiveItem> = alive
+                    .par_iter()
+                    .map(|&u| {
+                        let w_u = w_cache[u];
+                        let mut nb_w = 0.0f64;
+                        let mut deg = 0usize;
+                        for &v in &adj[u] {
+                            if !blocked[v] && !cover[surviving[v]].is_empty() {
+                                nb_w += w_cache[v];
+                                deg += 1;
+                            }
+                        }
+                        let ratio = w_u / (w_u + nb_w);
+                        AdaptiveItem {
+                            q_ratio: quantize_weight(ratio),
+                            is_tv: prefer_tv && variants[surviving[u]].is_tv,
+                            prio_deg: deg,
+                            idx: u,
+                            ver: version[u],
+                        }
+                    })
+                    .collect();
+                BinaryHeap::from(items)
+            };
+
+            let mut heap = build_heap(&alive_prio, &sample_w, &blocked, &version, &mut w_cache);
 
             // Periodically rebuild the heap on a geometric schedule of priority picks
             // so SNPs whose GWMIN2 ratio increased after competing samples lost weight
@@ -225,16 +251,15 @@ pub fn greedy_select(
                 if blocked[u] || kept[u] || top.ver != version[u] {
                     continue;
                 }
-                let (true_ratio, true_deg) = eval(u, &k_kept, &blocked);
+                let (true_ratio, true_deg) = eval(u, &sample_w, &blocked);
                 let true_q = quantize_weight(true_ratio);
-                if (true_ratio - top.ratio).abs() > 1e-12 || true_deg != top.prio_deg {
+                if true_q != top.q_ratio || true_deg != top.prio_deg {
                     version[u] += 1;
                     heap.push(AdaptiveItem {
                         q_ratio: true_q,
                         is_tv: top.is_tv,
                         prio_deg: true_deg,
                         idx: u,
-                        ratio: true_ratio,
                         ver: version[u],
                     });
                     continue;
@@ -250,39 +275,31 @@ pub fn greedy_select(
                     }
                 }
                 for &s in &cover[surviving[u]] {
-                    k_kept[s as usize] += 1;
+                    let si = s as usize;
+                    k_kept[si] += 1;
+                    sample_w[si] = inv_cov[si] / ((k_kept[si] + 1) as f64);
                 }
 
                 if prio_picked >= next_rebuild {
                     // Geometric schedule (~1.25x growth) -> ~25-40 rebuilds even on 1240k panels
                     next_rebuild = prio_picked + (prio_picked / 4).max(1);
                     alive_prio.retain(|&v| !blocked[v] && !kept[v]);
-                    heap.clear();
                     for &v in &alive_prio {
                         version[v] += 1;
-                        let (ratio, deg) = eval(v, &k_kept, &blocked);
-                        heap.push(AdaptiveItem {
-                            q_ratio: quantize_weight(ratio),
-                            is_tv: prefer_tv && variants[surviving[v]].is_tv,
-                            prio_deg: deg,
-                            idx: v,
-                            ratio,
-                            ver: version[v],
-                        });
                     }
+                    heap = build_heap(&alive_prio, &sample_w, &blocked, &version, &mut w_cache);
                 } else {
                     // Blocking `nb` can increase the GWMIN2 ratio of `nb`'s unblocked priority neighbors
                     for &nb in &newly_blocked {
                         for &w in &adj[nb] {
                             if !blocked[w] && !kept[w] && !cover[surviving[w]].is_empty() {
                                 version[w] += 1;
-                                let (ratio, deg) = eval(w, &k_kept, &blocked);
+                                let (ratio, deg) = eval(w, &sample_w, &blocked);
                                 heap.push(AdaptiveItem {
                                     q_ratio: quantize_weight(ratio),
                                     is_tv: prefer_tv && variants[surviving[w]].is_tv,
                                     prio_deg: deg,
                                     idx: w,
-                                    ratio,
                                     ver: version[w],
                                 });
                             }

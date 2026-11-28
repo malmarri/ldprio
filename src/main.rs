@@ -171,13 +171,17 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
             args.window
         ));
     }
-    if let Some(kb) = args.window_kb {
-        if !(kb.is_finite() && kb > 0.0) {
-            return Err(format!("ERROR: --window-kb must be a positive number, got {}", kb));
-        }
-    }
     let window = match args.window_kb {
-        Some(kb) => Window::Bp((kb * 1000.0).round() as u64),
+        Some(kb) => {
+            let bp = (kb * 1000.0).round();
+            if !(kb.is_finite() && kb > 0.0 && bp >= 1.0 && bp <= (u64::MAX as f64)) {
+                return Err(format!(
+                    "ERROR: --window-kb must be a positive number (>= 0.001 kb), got {}",
+                    kb
+                ));
+            }
+            Window::Bp(bp as u64)
+        }
         None => Window::Variants(args.window),
     };
     if args.max_cleanup == 0 {

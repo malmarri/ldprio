@@ -219,12 +219,17 @@ impl Bim {
             let orig_idx = n_input;
             n_input += 1;
 
+            if fields.len() < 4 {
+                return Err(format!(
+                    "ERROR: malformed .bim line {} in {} (expected at least 4 columns, got {})",
+                    orig_idx + 1,
+                    path.display(),
+                    fields.len()
+                ));
+            }
             let Some(chrom) = parse_autosome(fields[0], n_autosomes) else {
                 continue;
             };
-            if fields.len() < 2 {
-                continue;
-            }
             let id = fields[1].to_string();
             let pos = fields
                 .get(3)

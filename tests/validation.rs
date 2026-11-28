@@ -1066,8 +1066,11 @@ fn test_window_kb_single_pass_independent_and_maximal_and_input_checks() {
     let res = run(&["--window-kb", "25", "--window", "50"], &dir.join("out_conflict"));
     assert!(!res.status.success());
 
-    // Non-positive kb rejected
+    // Non-positive or sub-1-bp kb rejected
     let res = run(&["--window-kb", "0"], &dir.join("out_zero"));
+    assert!(!res.status.success());
+    assert!(String::from_utf8_lossy(&res.stderr).contains("--window-kb must be a positive number"));
+    let res = run(&["--window-kb", "0.0001"], &dir.join("out_tiny"));
     assert!(!res.status.success());
     assert!(String::from_utf8_lossy(&res.stderr).contains("--window-kb must be a positive number"));
 
@@ -1236,6 +1239,14 @@ fn test_autosome_num_duplicate_fam_ids_and_qc_report_wording() {
     assert!(!res.status.success());
     let stderr = String::from_utf8_lossy(&res.stderr);
     assert!(stderr.contains("duplicate sample ID") && stderr.contains("LD M4"), "{}", stderr);
+
+    // Malformed .bim line (<4 columns) is rejected loudly instead of silently skipped
+    let bad_bim = dir.join("bad_bim");
+    write_plink_fileset(&bad_bim, &fam_refs, &bim_rows, &geno);
+    fs::write(bad_bim.with_extension("bim"), "1\tonly_two_cols\n").unwrap();
+    let res = run(&bad_bim, &[], &dir.join("bad_bim_out"));
+    assert!(!res.status.success());
+    assert!(String::from_utf8_lossy(&res.stderr).contains("malformed .bim line"));
 
     let _ = fs::remove_dir_all(&dir);
 }
