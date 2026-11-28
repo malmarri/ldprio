@@ -81,43 +81,85 @@ curl -sL https://github.com/malmarri/ldprio/releases/latest/download/ldprio-maco
 
 Evaluated on the full public 1240k dataset from Lazaridis, Alpaslan-Roodenberg et al., *Science* (2022) ([Harvard Dataverse: `doi:10.7910/DVN/3AR0CD`](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/3AR0CD)) — **1,150,639 autosomal SNPs × 5,940 individuals** — with the 6 Epipaleolithic Natufian (`ISR_Natufian_EpiP`) samples as `--priority-samples`.
 
-- **LD samples:** all 300 modern diploids — every `.DG` sample with an `S_`, `A_` or `B_` IID prefix. The six archaic/ancient `.DG` genomes (Altai, Vindija, Denisova, Ust'-Ishim, Loschbour, Stuttgart) are excluded; all other samples in the dataset are pseudo-haploid.
+- **LD samples:** the 292 modern diploids — every `.DG` sample with an `S_`, `A_` or `B_` IID prefix, except the 8 discovery-panel genomes whose group label starts with `Ignore_`. The six archaic/ancient `.DG` genomes (Altai, Vindija, Denisova, Ust'-Ishim, Loschbour, Stuttgart) are also excluded; all other samples in the dataset are pseudo-haploid.
   ```bash
-  awk '$2 ~ /^[SAB]_.*\.DG$/ {print $1"\t"$2}' SouthernArc_Public.fam > ld_samples.txt
+  awk '$2 ~ /^[SAB]_.*\.DG$/ && $1 !~ /^Ignore/ {print $1"\t"$2}' SouthernArc_Public.fam > ld_samples.txt
   ```
-- **Same QC for both tools:** `--maf 0.01 --geno 0.05` on the LD samples (1,024,064 SNPs pass, identically in `ldprio` and PLINK), then `--window 200 --r2 0.4` (PLINK: `--indep-pairwise 200 25 0.4`).
+- **Same QC for both tools:** `--maf 0.01 --geno 0.05` on the LD samples (1,013,318 SNPs pass, identically in `ldprio` and PLINK), then `--window 200 --r2 0.4` (PLINK: `--indep-pairwise 200 25 0.4`).
 
-`ldprio` pruned the 1.7 GB dataset in **~8 seconds** (Apple M2 Pro) to 372,301 SNPs vs. 345,784 for PLINK. Re-running `plink --indep-pairwise 200 25 0.4` on the `ldprio` output prunes **0 SNPs**.
+`ldprio` pruned the 1.7 GB dataset in **under 6 seconds** (Apple M2 Pro, 8 threads) to 365,544 SNPs vs. 338,804 for PLINK. Re-running `plink --indep-pairwise 200 25 0.4` on the `ldprio` output prunes **0 SNPs**.
 
 | Natufian sample | Input calls | Standard PLINK | `ldprio` (`adaptive`) | Raw gain | Share-of-panel gain* |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `I1687_d` | 12,883 | 4,046 (31.4%) | **11,028 (85.6%)** | **+173%** | **2.53×** |
-| `I1685_d` | 15,262 | 4,855 (31.8%) | **12,249 (80.3%)** | **+152%** | **2.34×** |
-| `I0861_d` | 16,613 | 5,256 (31.6%) | **12,663 (76.2%)** | **+141%** | **2.24×** |
-| `I1069_published` | 26,699 | 8,155 (30.5%) | **18,727 (70.1%)** | **+130%** | **2.13×** |
-| `I1690_published` | 29,423 | 9,096 (30.9%) | **19,246 (65.4%)** | **+112%** | **1.97×** |
-| `I1072_d` | 122,713 | 38,596 (31.5%) | **68,781 (56.1%)** | **+78%** | **1.66×** |
-| **Mean share** | | **31.3%** | **72.3%** | | |
+| `I1687_d` | 12,883 | 3,936 (30.6%) | **10,929 (84.8%)** | **+178%** | **2.57×** |
+| `I1685_d` | 15,262 | 4,746 (31.1%) | **12,083 (79.2%)** | **+155%** | **2.36×** |
+| `I0861_d` | 16,613 | 5,142 (30.9%) | **12,512 (75.3%)** | **+143%** | **2.26×** |
+| `I1069_published` | 26,699 | 7,966 (29.8%) | **18,482 (69.2%)** | **+132%** | **2.15×** |
+| `I1690_published` | 29,423 | 8,892 (30.2%) | **18,995 (64.6%)** | **+114%** | **1.98×** |
+| `I1072_d` | 122,713 | 37,751 (30.8%) | **67,707 (55.2%)** | **+79%** | **1.66×** |
+| **Mean share** | | **30.6%** | **71.4%** | | |
 
-*\*Adjusted for the 1.08× difference in overall pruned panel size (`372,301` vs. `345,784` SNPs).*
+*\*Adjusted for the 1.08× difference in overall pruned panel size (`365,544` vs. `338,804` SNPs).*
 
 ### Same benchmark on Human Origins sites
 
-To test a sparser array, the benchmark was rerun on the 593,124 autosomal Human Origins (v54.1) sites, extracted from the same dataset (`plink --extract`). Individuals, genotype calls, sample lists and settings are unchanged; 507,679 SNPs pass QC in both tools. `ldprio` pruned to 232,134 SNPs vs. 222,678 for PLINK in ~3 seconds, and re-running `plink --indep-pairwise 200 25 0.4` on the `ldprio` output prunes **0 SNPs**.
+To test a sparser array, the benchmark was rerun on the 593,124 autosomal Human Origins (v54.1) sites, extracted from the same dataset (`plink --extract`). Individuals, genotype calls, sample lists and settings are unchanged; 498,104 SNPs pass QC in both tools. `ldprio` pruned to 227,126 SNPs vs. 217,586 for PLINK, and re-running `plink --indep-pairwise 200 25 0.4` on the `ldprio` output prunes **0 SNPs**.
 
 | Natufian sample | Input calls | Standard PLINK | `ldprio` (`adaptive`) | Raw gain | Share-of-panel gain* |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `I1687_d` | 6,879 | 2,606 (37.9%) | **5,765 (83.8%)** | **+121%** | **2.12×** |
-| `I1685_d` | 8,095 | 3,102 (38.3%) | **6,451 (79.7%)** | **+108%** | **1.99×** |
-| `I0861_d` | 9,577 | 3,671 (38.3%) | **7,370 (77.0%)** | **+101%** | **1.93×** |
-| `I1069_published` | 14,481 | 5,442 (37.6%) | **10,457 (72.2%)** | **+92%** | **1.84×** |
-| `I1690_published` | 15,615 | 5,887 (37.7%) | **10,660 (68.3%)** | **+81%** | **1.74×** |
-| `I1072_d` | 65,350 | 24,864 (38.0%) | **39,782 (60.9%)** | **+60%** | **1.53×** |
-| **Mean share** | | **38.0%** | **73.7%** | | |
+| `I1687_d` | 6,879 | 2,542 (37.0%) | **5,671 (82.4%)** | **+123%** | **2.14×** |
+| `I1685_d` | 8,095 | 3,027 (37.4%) | **6,317 (78.0%)** | **+109%** | **2.00×** |
+| `I0861_d` | 9,577 | 3,605 (37.6%) | **7,240 (75.6%)** | **+101%** | **1.92×** |
+| `I1069_published` | 14,481 | 5,323 (36.8%) | **10,257 (70.8%)** | **+93%** | **1.85×** |
+| `I1690_published` | 15,615 | 5,734 (36.7%) | **10,478 (67.1%)** | **+83%** | **1.75×** |
+| `I1072_d` | 65,350 | 24,234 (37.1%) | **38,957 (59.6%)** | **+61%** | **1.54×** |
+| **Mean share** | | **37.1%** | **72.3%** | | |
 
-*\*Adjusted for the 1.04× difference in overall pruned panel size (`232,134` vs. `222,678` SNPs).*
+*\*Adjusted for the 1.04× difference in overall pruned panel size (`227,126` vs. `217,586` SNPs).*
 
-Gains are smaller than on 1240k because PLINK already keeps more of each sample's sites on the sparser panel (38.0% vs. 31.3%), while `ldprio` keeps a similar share (73.7% vs. 72.3%).
+Gains are smaller than on 1240k because PLINK already keeps more of each sample's sites on the sparser panel (37.1% vs. 30.6%), while `ldprio` keeps a similar share (72.3% vs. 71.4%).
+
+### Downsampled genomes
+
+To measure the effect of coverage on its own, 20 high-coverage ancient genomes from the same dataset (903,606–1,149,739 called sites; 10 West Asian, 10 European) were downsampled to exactly 5,000, 15,000, 30,000, 60,000 or 120,000 called sites, keeping a random subset of each genome's calls (three random replicates per level). For each level and replicate, the 20 copies were nominated together; all other settings were as above. Gain = sites a copy keeps with `ldprio` / sites it keeps with PLINK, averaged over the 60 copies per level (range in brackets).
+
+| Called sites (1240k) | PLINK | `ldprio` | Gain | Called sites on HO sites | HO: PLINK → `ldprio` | HO gain |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 29.6% | 72.2% | **2.45×** (2.33–2.63) | 2,650 (2,518–2,798) | 36.7% → 73.5% | **2.00×** (1.76–2.25) |
+| 15,000 | 29.5% | 59.9% | **2.03×** (1.97–2.10) | 7,959 (7,677–8,495) | 36.8% → 63.7% | **1.73×** (1.51–1.87) |
+| 30,000 | 29.6% | 52.5% | **1.78×** (1.73–1.83) | 15,906 (15,313–16,858) | 36.8% → 57.3% | **1.56×** (1.39–1.69) |
+| 60,000 | 29.6% | 46.5% | **1.57×** (1.55–1.60) | 31,802 (30,827–33,525) | 36.8% → 51.9% | **1.41×** (1.27–1.51) |
+| 120,000 | 29.5% | 42.1% | **1.43×** (1.40–1.45) | 63,620 (61,557–67,181) | 36.7% → 47.8% | **1.30×** (1.22–1.35) |
+
+PLINK keeps the same share of a sample's sites whatever its coverage; `ldprio`'s advantage grows as coverage falls. No copy fell below PLINK, and the three replicates agreed to within 0.03×.
+
+<details>
+<summary>The 20 downsampled genomes</summary>
+
+| Region | Individual | Group ID | Called sites |
+| --- | --- | --- | ---: |
+| West Asia | `KK1.SG` | `GEO_Kotias` | 1,149,097 |
+| West Asia | `I0707` | `TUR_Marmara_Barcın_N` | 989,345 |
+| West Asia | `Bar8.SG` | `TUR_Marmara_Barcın_Hofmanova_N` | 1,140,766 |
+| West Asia | `I1169` | `ISR_ChL` | 1,001,797 |
+| West Asia | `I3913_all` | `IRN_DinkhaTepe_BIA_A` | 975,252 |
+| West Asia | `I3987` | `JOR_LBA` | 912,297 |
+| West Asia | `I4269_all` | `IRN_Hasanlu_IA` | 977,574 |
+| West Asia | `SFI-34.SG` | `LBN_IA` | 953,937 |
+| West Asia | `SI-53.SG` | `LBN_Mdv` | 1,119,284 |
+| West Asia | `I1630` | `ARM_Agarak_Mdv` | 950,124 |
+| Europe | `Chan.SG` | `ESP_HG` | 1,035,761 |
+| Europe | `N28.SG` | `POL_BKG` | 966,262 |
+| Europe | `LugarCanto42.SG` | `PRT_MN` | 1,088,912 |
+| Europe | `GB.SG` | `ROU_GuraBaciului_ChL` | 1,116,437 |
+| Europe | `bally.SG` | `IRL_MN` | 1,149,739 |
+| Europe | `SEC002` | `ITA_Sardinia_LateC` | 903,766 |
+| Europe | `I2450` | `GBR_England_Bell_Beaker` | 903,606 |
+| Europe | `scy009.SG` | `UKR_Scythian` | 1,017,322 |
+| Europe | `DAV-A-8_38.SG` | `ISL_Pre_Christian` | 979,762 |
+| Europe | `vik_84001.SG` | `SWE_Viking.SG` | 1,114,641 |
+
+</details>
 
 ## Choosing priority samples
 
@@ -127,16 +169,16 @@ To measure this, we reran the [Natufian benchmark](#benchmark-southern-arc-natuf
 
 | Extra samples nominated | Natufian gain (random extras) | Natufian gain (sparsest extras) |
 | ---: | ---: | ---: |
-| 0 | 2.31× | 2.31× |
-| 10 | 2.08× | 2.00× |
-| 25 | 1.90× | 1.74× |
-| 50 | 1.72× | 1.52× |
-| 100 | 1.57× | 1.36× |
-| all 1,334 | 1.40× | 1.40× |
+| 0 | 2.33× | 2.33× |
+| 10 | 2.11× | 2.02× |
+| 25 | 1.92× | 1.76× |
+| 50 | 1.74× | 1.53× |
+| 100 | 1.58× | 1.37× |
+| all 1,334 | 1.41× | 1.41× |
 
 - **Nominate the samples your analysis is about**, not every low-coverage sample in the panel.
 - **Adding sparser samples costs the most.** If your focal samples are not the sparsest, every much sparser sample you add takes contested blocks from them.
-- **Large nominations are still safe.** With all 1,340 samples nominated, they kept 1.32× more of their SNPs than with PLINK on average, and no sample, nominated or not, fell below PLINK in any run (200 held-out samples that were never nominated gained 1.15–1.28× on average).
+- **Large nominations are still safe.** With all 1,340 samples nominated, they kept 1.33× more of their SNPs than with PLINK on average, and no sample, nominated or not, fell below PLINK in any run (200 held-out samples that were never nominated gained 1.15–1.29× on average).
 
 *Random-order results varied by at most ±0.05× across 5 replicate orders.*
 
@@ -145,15 +187,15 @@ To measure this, we reran the [Natufian benchmark](#benchmark-southern-arc-natuf
 Runtime and peak memory on the full Natufian benchmark dataset (1,150,639 autosomal SNPs × 5,940 individuals) on an Apple M2 Pro laptop (16 GB RAM), with the [benchmark](#benchmark-southern-arc-natufians-1240k) settings:
 
 - **Priority samples:** the 6 Natufians (`ISR_Natufian_EpiP`: I0861_d, I1069_published, I1072_d, I1685_d, I1687_d, I1690_published).
-- **LD samples:** the 300 modern `.DG` diploids (IIDs starting `S_`, `A_` or `B_`).
+- **LD samples:** the 292 modern `.DG` diploids (IIDs starting `S_`, `A_` or `B_`, excluding `Ignore_` groups).
 - **Settings:** `--maf 0.01 --geno 0.05`, default window (200 variants, r² 0.4), `adaptive` weighting.
 
 | Threads | Time | Peak memory |
 | ---: | ---: | ---: |
-| 1 (`-t 1`) | 18.9 s | 686 MB |
-| 8 (`-t 8`) | 8.3 s | 683 MB |
+| 1 (`-t 1`) | 12.8 s | 687 MB |
+| 8 (`-t 8`) | 5.7 s | 686 MB |
 
-Both runs give identical output.
+Times are the median of 5 runs (ranges 12.7–12.9 s and 5.6–5.9 s). Both thread counts give identical output.
 
 ## Tests
 
