@@ -280,15 +280,17 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
         min_excess_het_p,
         min_excess_het_fis,
     };
+    let n_input = bim.n_input;
     let (variants, prio_calls, ld_matrix, qc_stats) = scan_bed(
         Path::new(&format!("{}.bed", args.bfile)),
         n_fam,
-        bim.n_input,
+        n_input,
         &bim.variants,
         &prio_indices,
         &ld_indices,
         qc,
     )?;
+    drop(bim);
     let n_snps = variants.len();
 
     let qc_summary = if qc.is_active() {
@@ -608,7 +610,7 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
                 r2: args.r2,
                 window: window.describe(),
                 single_pass: matches!(window, Window::Bp(_)),
-                n_input: bim.n_input,
+                n_input,
                 n_auto,
                 n_snps,
                 qc_dropped: qc_stats.total_dropped(),

@@ -3,6 +3,7 @@ use std::collections::BinaryHeap;
 
 use rayon::prelude::*;
 
+use crate::ld::AdjList;
 use crate::plink::{PriorityCalls, Variant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,23 +23,48 @@ impl Weighting {
     }
 }
 
+/// Compact CSR mapping each autosomal SNP to the priority sample indices covering it.
+pub struct CoverCsr {
+    offsets: Vec<usize>,
+    samples: Vec<u32>,
+}
+
+impl CoverCsr {
+    #[inline]
+    pub fn samples(&self, auto_idx: usize) -> &[u32] {
+        &self.samples[self.offsets[auto_idx]..self.offsets[auto_idx + 1]]
+    }
+
+    #[inline]
+    pub fn is_empty(&self, auto_idx: usize) -> bool {
+        self.offsets[auto_idx] == self.offsets[auto_idx + 1]
+    }
+
+    #[inline]
+    pub fn n_covered_snps(&self) -> usize {
+        self.offsets.windows(2).filter(|w| w[0] < w[1]).count()
+    }
+}
+
 pub enum PriorityPool {
     /// Coverage-normalized dynamic proportional fairness + GWMIN2 graph awareness.
     Adaptive {
-        cover: Vec<Vec<u32>>,
+        cover: CoverCsr,
         inv_cov: Vec<f64>,
     },
     /// Static weight per autosomal SNP (0.0 if not in priority pool).
     Inverse(Vec<f64>),
     /// Covering priority sample indices per autosomal SNP (empty if not in pool).
-    Fair(Vec<Vec<u32>>),
+    Fair(CoverCsr),
 }
 
-fn build_cover(calls: &PriorityCalls, n_snps: usize) -> Vec<Vec<u32>> {
-    let mut cover = vec![Vec::new(); n_snps];
-    for (k, slot) in cover.iter_mut().enumerate() {
+fn build_cover(calls: &PriorityCalls, n_snps: usize) -> CoverCsr {
+    let total: usize = calls.coverage.iter().sum();
+    let mut offsets = Vec::with_capacity(n_snps + 1);
+    let mut samples = Vec::with_capacity(total);
+    offsets.push(0);
+    for k in 0..n_snps {
         let base = k * calls.n_words;
-        let mut samples = Vec::new();
         for w in 0..calls.n_words {
             let mut word = calls.bits[base + w];
             while word != 0 {
@@ -47,9 +73,9 @@ fn build_cover(calls: &PriorityCalls, n_snps: usize) -> Vec<Vec<u32>> {
                 word &= word - 1;
             }
         }
-        *slot = samples;
+        offsets.push(samples.len());
     }
-    cover
+    CoverCsr { offsets, samples }
 }
 
 impl PriorityPool {
@@ -95,17 +121,17 @@ impl PriorityPool {
     #[inline]
     pub fn in_pool(&self, auto_idx: usize) -> bool {
         match self {
-            PriorityPool::Adaptive { cover, .. } => !cover[auto_idx].is_empty(),
+            PriorityPool::Adaptive { cover, .. } => !cover.is_empty(auto_idx),
             PriorityPool::Inverse(w) => w[auto_idx] > 0.0,
-            PriorityPool::Fair(c) => !c[auto_idx].is_empty(),
+            PriorityPool::Fair(c) => !c.is_empty(auto_idx),
         }
     }
 
     pub fn pool_size(&self) -> usize {
         match self {
-            PriorityPool::Adaptive { cover, .. } => cover.iter().filter(|v| !v.is_empty()).count(),
+            PriorityPool::Adaptive { cover, .. } => cover.n_covered_snps(),
             PriorityPool::Inverse(w) => w.iter().filter(|&&x| x > 0.0).count(),
-            PriorityPool::Fair(c) => c.iter().filter(|v| !v.is_empty()).count(),
+            PriorityPool::Fair(c) => c.n_covered_snps(),
         }
     }
 }
@@ -156,7 +182,7 @@ impl Ord for AdaptiveItem {
 /// autosomal SNP indices in genomic order.
 pub fn greedy_select(
     surviving: &[usize],
-    adj: &[Vec<usize>],
+    adj: &AdjList,
     priority: &PriorityPool,
     variants: &[Variant],
     prefer_tv: bool,
@@ -167,8 +193,8 @@ pub fn greedy_select(
 
     let keep = |u: usize, kept: &mut [bool], blocked: &mut [bool]| {
         kept[u] = true;
-        for &nb in &adj[u] {
-            blocked[nb] = true;
+        for &nb in adj.neighbors(u) {
+            blocked[nb as usize] = true;
         }
     };
 
@@ -181,7 +207,8 @@ pub fn greedy_select(
             let mut w_cache = vec![0.0f64; m];
 
             let snp_weight = |u: usize, sample_w: &[f64]| -> f64 {
-                cover[surviving[u]]
+                cover
+                    .samples(surviving[u])
                     .iter()
                     .map(|&s| sample_w[s as usize])
                     .sum()
@@ -191,8 +218,9 @@ pub fn greedy_select(
                 let w_u = snp_weight(u, sample_w);
                 let mut nb_w = 0.0f64;
                 let mut deg = 0usize;
-                for &v in &adj[u] {
-                    if !blocked[v] && !cover[surviving[v]].is_empty() {
+                for &v_u32 in adj.neighbors(u) {
+                    let v = v_u32 as usize;
+                    if !blocked[v] && !cover.is_empty(surviving[v]) {
                         nb_w += snp_weight(v, sample_w);
                         deg += 1;
                     }
@@ -201,7 +229,7 @@ pub fn greedy_select(
             };
 
             let mut alive_prio: Vec<usize> = (0..m)
-                .filter(|&u| !cover[surviving[u]].is_empty())
+                .filter(|&u| !cover.is_empty(surviving[u]))
                 .collect();
 
             let build_heap = |alive: &[usize],
@@ -219,8 +247,9 @@ pub fn greedy_select(
                         let w_u = w_cache[u];
                         let mut nb_w = 0.0f64;
                         let mut deg = 0usize;
-                        for &v in &adj[u] {
-                            if !blocked[v] && !cover[surviving[v]].is_empty() {
+                        for &v_u32 in adj.neighbors(u) {
+                            let v = v_u32 as usize;
+                            if !blocked[v] && !cover.is_empty(surviving[v]) {
                                 nb_w += w_cache[v];
                                 deg += 1;
                             }
@@ -268,13 +297,14 @@ pub fn greedy_select(
                 kept[u] = true;
                 prio_picked += 1;
                 let mut newly_blocked = Vec::new();
-                for &nb in &adj[u] {
+                for &nb_u32 in adj.neighbors(u) {
+                    let nb = nb_u32 as usize;
                     if !blocked[nb] {
                         blocked[nb] = true;
                         newly_blocked.push(nb);
                     }
                 }
-                for &s in &cover[surviving[u]] {
+                for &s in cover.samples(surviving[u]) {
                     let si = s as usize;
                     k_kept[si] += 1;
                     sample_w[si] = inv_cov[si] / ((k_kept[si] + 1) as f64);
@@ -291,8 +321,9 @@ pub fn greedy_select(
                 } else {
                     // Blocking `nb` can increase the GWMIN2 ratio of `nb`'s unblocked priority neighbors
                     for &nb in &newly_blocked {
-                        for &w in &adj[nb] {
-                            if !blocked[w] && !kept[w] && !cover[surviving[w]].is_empty() {
+                        for &w_u32 in adj.neighbors(nb) {
+                            let w = w_u32 as usize;
+                            if !blocked[w] && !kept[w] && !cover.is_empty(surviving[w]) {
                                 version[w] += 1;
                                 let (ratio, deg) = eval(w, &sample_w, &blocked);
                                 heap.push(AdaptiveItem {
@@ -311,7 +342,7 @@ pub fn greedy_select(
         PriorityPool::Fair(cover) => {
             let mut max_sample = 0usize;
             for &auto_idx in surviving {
-                for &s in &cover[auto_idx] {
+                for &s in cover.samples(auto_idx) {
                     if (s as usize) + 1 > max_sample {
                         max_sample = (s as usize) + 1;
                     }
@@ -319,7 +350,7 @@ pub fn greedy_select(
             }
             let mut queues: Vec<Vec<usize>> = vec![Vec::new(); max_sample];
             for (local_idx, &auto_idx) in surviving.iter().enumerate() {
-                for &s in &cover[auto_idx] {
+                for &s in cover.samples(auto_idx) {
                     queues[s as usize].push(local_idx);
                 }
             }
@@ -330,9 +361,10 @@ pub fn greedy_select(
                 q.sort_unstable_by(|&a, &b| {
                     let sa = surviving[a];
                     let sb = surviving[b];
-                    cover[sa]
+                    cover
+                        .samples(sa)
                         .len()
-                        .cmp(&cover[sb].len())
+                        .cmp(&cover.samples(sb).len())
                         .then_with(|| {
                             let ta = prefer_tv && variants[sa].is_tv;
                             let tb = prefer_tv && variants[sb].is_tv;
@@ -367,7 +399,7 @@ pub fn greedy_select(
                     continue;
                 };
                 keep(u, &mut kept, &mut blocked);
-                for &j in &cover[surviving[u]] {
+                for &j in cover.samples(surviving[u]) {
                     n_kept[j as usize] += 1;
                 }
                 turns.push(Reverse((n_kept[i], size, i)));
@@ -471,12 +503,13 @@ pub fn backfill_select(
             // Count how many SNPs each priority sample already has in `kept`
             let mut k_kept = vec![0usize; inv_cov.len()];
             for &k in kept {
-                for &s in &cover[k] {
+                for &s in cover.samples(k) {
                     k_kept[s as usize] += 1;
                 }
             }
             let score = |k: usize| -> f64 {
-                cover[k]
+                cover
+                    .samples(k)
                     .iter()
                     .map(|&s| inv_cov[s as usize] / ((k_kept[s as usize] + 1) as f64))
                     .sum()
@@ -492,22 +525,22 @@ pub fn backfill_select(
             // Order by fewest already-kept SNPs among covering samples, then most-shared, then TV
             let mut max_s = 0usize;
             for &k in kept.iter().chain(prio_cands.iter()) {
-                for &s in &cover[k] {
+                for &s in cover.samples(k) {
                     max_s = max_s.max(s as usize + 1);
                 }
             }
             let mut k_kept = vec![0usize; max_s];
             for &k in kept {
-                for &s in &cover[k] {
+                for &s in cover.samples(k) {
                     k_kept[s as usize] += 1;
                 }
             }
             prio_cands.sort_by(|&a, &b| {
-                let min_a = cover[a].iter().map(|&s| k_kept[s as usize]).min().unwrap_or(usize::MAX);
-                let min_b = cover[b].iter().map(|&s| k_kept[s as usize]).min().unwrap_or(usize::MAX);
+                let min_a = cover.samples(a).iter().map(|&s| k_kept[s as usize]).min().unwrap_or(usize::MAX);
+                let min_b = cover.samples(b).iter().map(|&s| k_kept[s as usize]).min().unwrap_or(usize::MAX);
                 min_a
                     .cmp(&min_b)
-                    .then_with(|| cover[b].len().cmp(&cover[a].len()))
+                    .then_with(|| cover.samples(b).len().cmp(&cover.samples(a).len()))
                     .then_with(|| (prefer_tv && variants[b].is_tv).cmp(&(prefer_tv && variants[a].is_tv)))
                     .then_with(|| a.cmp(&b))
             });

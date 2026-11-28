@@ -98,6 +98,28 @@ impl Window {
     }
 }
 
+/// Compact Compressed Sparse Row (CSR) adjacency list for the LD conflict graph.
+/// Stores all neighbor indices in one flat `Vec<u32>` instead of `m` heap allocations.
+pub struct AdjList {
+    offsets: Vec<usize>,
+    neighbors: Vec<u32>,
+}
+
+impl AdjList {
+    #[inline]
+    pub fn empty(m: usize) -> Self {
+        Self {
+            offsets: vec![0; m + 1],
+            neighbors: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub fn neighbors(&self, u: usize) -> &[u32] {
+        &self.neighbors[self.offsets[u]..self.offsets[u + 1]]
+    }
+}
+
 /// Build the sparse LD conflict graph over `surviving` (autosomal SNP indices)
 /// within `window` variants on the same chromosome, parallelized with rayon.
 /// Returns `(adj, n_pairs)` where `adj` is indexed by `0..surviving.len()`.
@@ -107,7 +129,7 @@ pub fn build_ld_graph(
     variants: &[Variant],
     window: usize,
     r2_thresh: f64,
-) -> (Vec<Vec<usize>>, usize) {
+) -> (AdjList, usize) {
     build_ld_graph_window(ld, surviving, variants, Window::Variants(window), r2_thresh)
 }
 
@@ -120,10 +142,10 @@ pub fn build_ld_graph_window(
     variants: &[Variant],
     window: Window,
     r2_thresh: f64,
-) -> (Vec<Vec<usize>>, usize) {
+) -> (AdjList, usize) {
     let m = surviving.len();
     if m < 2 || window == Window::Variants(0) || window == Window::Variants(1) {
-        return (vec![Vec::new(); m], 0);
+        return (AdjList::empty(m), 0);
     }
 
     // Group local positions 0..m by chromosome (preserving genomic order)
@@ -149,7 +171,7 @@ pub fn build_ld_graph_window(
         }
     }
 
-    let edge_chunks: Vec<Vec<(usize, usize)>> = tasks
+    let edge_chunks: Vec<Vec<(u32, u32)>> = tasks
         .par_iter()
         .map(|&(c, start, end)| {
             let chr_pos = &by_chrom[c];
@@ -167,7 +189,7 @@ pub fn build_ld_graph_window(
                         for &v in &chr_pos[(i + 1)..j_end] {
                             let snp_v = surviving[v];
                             if ld.pair_r2_ge(snp_u, snp_v, r2_thresh) {
-                                edges.push((u, v));
+                                edges.push((u as u32, v as u32));
                             }
                         }
                     }
@@ -179,7 +201,7 @@ pub fn build_ld_graph_window(
                                 break;
                             }
                             if ld.pair_r2_ge(snp_u, snp_v, r2_thresh) {
-                                edges.push((u, v));
+                                edges.push((u as u32, v as u32));
                             }
                         }
                     }
@@ -189,16 +211,36 @@ pub fn build_ld_graph_window(
         })
         .collect();
 
-    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); m];
+    // Two-pass CSR construction (preserving exact edge insertion order)
+    let mut deg = vec![0usize; m];
     let mut n_pairs = 0usize;
-    for chunk in edge_chunks {
+    for chunk in &edge_chunks {
         n_pairs += chunk.len();
-        for (u, v) in chunk {
-            adj[u].push(v);
-            adj[v].push(u);
+        for &(u, v) in chunk {
+            deg[u as usize] += 1;
+            deg[v as usize] += 1;
         }
     }
-    (adj, n_pairs)
+    let mut offsets = Vec::with_capacity(m + 1);
+    let mut acc = 0usize;
+    offsets.push(0);
+    for &d in &deg {
+        acc += d;
+        offsets.push(acc);
+    }
+    let mut cursor = offsets[..m].to_vec();
+    let mut neighbors = vec![0u32; acc];
+    for chunk in edge_chunks {
+        for (u, v) in chunk {
+            let ui = u as usize;
+            let vi = v as usize;
+            neighbors[cursor[ui]] = v;
+            cursor[ui] += 1;
+            neighbors[cursor[vi]] = u;
+            cursor[vi] += 1;
+        }
+    }
+    (AdjList { offsets, neighbors }, n_pairs)
 }
 
 /// Find all dropped autosomal SNPs that have zero LD partners (>= `r2_thresh`)

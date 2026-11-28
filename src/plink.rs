@@ -152,7 +152,6 @@ pub struct Variant {
     /// Base-pair position from the .bim (0 if missing/unparseable, as in PLINK).
     pub pos: u64,
     pub is_tv: bool,
-    pub raw_line: String,
 }
 
 #[derive(Debug)]
@@ -249,7 +248,6 @@ impl Bim {
                 id,
                 pos,
                 is_tv: tv,
-                raw_line: line,
             });
         }
 
@@ -607,16 +605,36 @@ pub fn write_bed_subset(
     fs::copy(&in_fam, &out_fam)
         .map_err(|e| format!("ERROR: failed to copy {} to {}: {}", in_fam, out_fam, e))?;
 
-    // 2. Write kept .bim lines
+    // 2. Write kept .bim lines by streaming the input .bim (kept_auto_indices is in orig_idx order)
+    let in_bim = format!("{}.bim", bfile_prefix);
     let out_bim = format!("{}.bim", out_prefix);
     {
-        let f = File::create(&out_bim)
+        let in_f = File::open(&in_bim)
+            .map_err(|e| format!("ERROR: failed to open {}: {}", in_bim, e))?;
+        let bim_reader = BufReader::with_capacity(1 << 20, in_f);
+        let out_f = File::create(&out_bim)
             .map_err(|e| format!("ERROR: failed to create {}: {}", out_bim, e))?;
-        let mut w = BufWriter::new(f);
-        for &k in kept_auto_indices {
-            writeln!(w, "{}", variants[k].raw_line)
-                .map_err(|e| format!("ERROR: writing {}: {}", out_bim, e))?;
+        let mut w = BufWriter::with_capacity(1 << 20, out_f);
+
+        let mut next_pos = 0usize;
+        let mut orig_idx = 0usize;
+        for line in bim_reader.lines() {
+            if next_pos >= kept_auto_indices.len() {
+                break;
+            }
+            let line = line.map_err(|e| format!("ERROR: reading {}: {}", in_bim, e))?;
+            if line.split_whitespace().next().is_none() {
+                continue;
+            }
+            if orig_idx == variants[kept_auto_indices[next_pos]].orig_idx {
+                writeln!(w, "{}", line)
+                    .map_err(|e| format!("ERROR: writing {}: {}", out_bim, e))?;
+                next_pos += 1;
+            }
+            orig_idx += 1;
         }
+        w.flush()
+            .map_err(|e| format!("ERROR: flushing {}: {}", out_bim, e))?;
     }
 
     // 3. Copy raw .bed byte slices for kept variants
