@@ -1,0 +1,55 @@
+extra,order,method,share
+0,Random order,PLINK 2 preferred,0.6020
+0,Random order,ldprio,0.7138
+0,Random order,PLINK 2,0.2985333333333333
+10,Random order,PLINK 2 preferred,0.4073
+10,Random order,ldprio,0.6435
+10,Random order,PLINK 2,0.2985333333333333
+25,Random order,PLINK 2 preferred,0.3459
+25,Random order,ldprio,0.5851
+25,Random order,PLINK 2,0.2985333333333333
+50,Random order,PLINK 2 preferred,0.3184
+50,Random order,ldprio,0.5280
+50,Random order,PLINK 2,0.2985333333333333
+100,Random order,PLINK 2 preferred,0.3053
+100,Random order,ldprio,0.4812
+100,Random order,PLINK 2,0.2985333333333333
+250,Random order,PLINK 2 preferred,0.2989
+250,Random order,ldprio,0.4399
+250,Random order,PLINK 2,0.2985333333333333
+500,Random order,PLINK 2 preferred,0.2985
+500,Random order,ldprio,0.4286
+500,Random order,PLINK 2,0.2985333333333333
+1000,Random order,PLINK 2 preferred,0.2984
+1000,Random order,ldprio,0.4317
+1000,Random order,PLINK 2,0.2985333333333333
+1334,Random order,PLINK 2 preferred,0.2984
+1334,Random order,ldprio,0.4304
+1334,Random order,PLINK 2,0.2985333333333333
+0,Sparsest first,PLINK 2 preferred,0.6020
+0,Sparsest first,ldprio,0.7138
+0,Sparsest first,PLINK 2,0.2985333333333333
+10,Sparsest first,PLINK 2 preferred,0.5726
+10,Sparsest first,ldprio,0.6161
+10,Sparsest first,PLINK 2,0.2985333333333333
+25,Sparsest first,PLINK 2 preferred,0.5347
+25,Sparsest first,ldprio,0.5370
+25,Sparsest first,PLINK 2,0.2985333333333333
+50,Sparsest first,PLINK 2 preferred,0.4828
+50,Sparsest first,ldprio,0.4675
+50,Sparsest first,PLINK 2,0.2985333333333333
+100,Sparsest first,PLINK 2 preferred,0.4144
+100,Sparsest first,ldprio,0.4190
+100,Sparsest first,PLINK 2,0.2985333333333333
+250,Sparsest first,PLINK 2 preferred,0.3256
+250,Sparsest first,ldprio,0.4131
+250,Sparsest first,PLINK 2,0.2985333333333333
+500,Sparsest first,PLINK 2 preferred,0.3019
+500,Sparsest first,ldprio,0.4234
+500,Sparsest first,PLINK 2,0.2985333333333333
+1000,Sparsest first,PLINK 2 preferred,0.2984
+1000,Sparsest first,ldprio,0.4286
+1000,Sparsest first,PLINK 2,0.2985333333333333
+1334,Sparsest first,PLINK 2 preferred,0.2984
+1334,Sparsest first,ldprio,0.4304
+1334,Sparsest first,PLINK 2,0.2985333333333333

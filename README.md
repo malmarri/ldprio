@@ -60,17 +60,20 @@ curl -sL https://github.com/malmarri/ldprio/releases/latest/download/ldprio-maco
 
 ## Benchmarks
 
-On a realistic West Asian ancient DNA callset (Lazaridis et al. 2016; 78 ancients, 1240k panel, 73 regional LD genomes, `--maf 0.01 --geno 0.05`, window 200, r² 0.4), mean share of each sample's called sites surviving pruning:
+Evaluated against PLINK 2 (`v2.0.0-b.1.4`, `--indep-pairwise 200 25 0.4` with and without `--indep-preferred`, `--maf 0.01 --geno 0.05` on the LD reference):
 
-| Scenario | PLINK 2 | PLINK 2 `--indep-preferred` | `ldprio` |
+| Benchmark | PLINK 2 | PLINK 2 `--indep-preferred` | `ldprio` |
 | --- | ---: | ---: | ---: |
-| 27 low-coverage individuals nominated | 19.6% | 23.5% | **38.0%** |
-| All 78 nominated | 19.4% | 19.2% | **29.0%** |
-| ↳ Natufians (6, sparsest group) | 19.8% | 19.7% | **53.3%** |
+| 91 Southern Arc `<5%` genomes (mean / sparsest) | 19.7% / 19.6% | 23.1% / 23.7% *(best tier: 29.2% / 52.1%)* | **36.9% / 67.9%** *(91/91 wins)* |
+| Mixed-coverage downsampling, 5,000 sites (1240k) | 28.9% | 29.1% | **72.2%** *(2.50×)* |
+| Six Natufians nominated alone (1240k / HO) | 29.9% / 36.4% | 60.2% / 64.1% | **71.4% / 72.3%** |
+| ADMIXTURE global `K = 7` TVD (`≤15k` sites, `n = 48`) | 10.60% | 9.11% | **7.62%** *(−28.1%, p = 9.1e-5)* |
+| ADMIXTURE regional `K = 4` TVD (`≤15k` sites, `n = 40`) | 12.78% | 11.25% | **8.67%** *(−32.2%, p = 2.7e-5)* |
 
-Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. Pruning a 1.15M-SNP panel takes **4–7 seconds** and **~400–550 MB RAM** on 8 threads (Apple M2 Pro).
+Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,150,639-SNP × 5,940-individual Southern Arc dataset (292 LD-reference samples, Apple M2 Pro, 8 threads), `ldprio v2.5.1` runs in **7.2 s** (`453 MB` RAM) for 6 priority samples and **14.3 s** (`940 MB` RAM) for all **1,340** low-coverage priority samples.
 
-👉 **[See full benchmarks (downsampling, mixed coverage, Natufians, sweep, MAF & runtime checks)](docs/benchmarks.md)**
+- 👉 **[Full benchmark results & tables](docs/benchmarks.md)**
+- 👉 **[Reproducibility scripts, sample lists & figure code (`paper_benchmarks/`)](paper_benchmarks/README.md)**
 
 ## Options
 

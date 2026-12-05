@@ -1,0 +1,6 @@
+ldprio 2.5.1; Apple M2 Pro; load before: 1.22 1.58 2.87
+threads=1 runs=5 median_s=18.1 min_s=17.9 max_s=18.4 peak_MB=449 snps=365544
+threads=8 runs=5 median_s=7.2 min_s=7.0 max_s=7.5 peak_MB=453 snps=365544
+1 and 8 threads: identical output
+PLINK 2 plain, 8 threads: median_s=1.6 min_s=1.6 max_s=1.9 peak_MB=259
+PLINK 2 preferred, 8 threads: median_s=1.6 min_s=1.4 max_s=1.7 peak_MB=258

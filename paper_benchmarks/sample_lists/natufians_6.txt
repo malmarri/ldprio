@@ -1,0 +1,6 @@
+ISR_Natufian_EpiP	I0861_d
+ISR_Natufian_EpiP	I1069_published
+ISR_Natufian_EpiP	I1072_d
+ISR_Natufian_EpiP	I1685_d
+ISR_Natufian_EpiP	I1687_d
+ISR_Natufian_EpiP	I1690_published
