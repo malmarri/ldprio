@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Figure 2: Downstream ADMIXTURE projection validation (2x2: Global K = 7 top, Regional West Eurasian K = 4 bottom).
+# Figure 2: Downstream unsupervised ADMIXTURE projection validation (2x2: Global K = 9 top, Regional West Eurasian K = 4 bottom).
 # Run from paper_benchmarks/figures/: Rscript figure2_admixture.R
 suppressMessages({library(ggplot2); library(grid)})
 
@@ -19,8 +19,8 @@ load_df <- function(path) {
   d
 }
 
-df_k7 <- load_df(file.path(data_dir, "admixture_k7_summary.tsv"))
-df_k4 <- load_df(file.path(data_dir, "admixture_k4_summary.tsv"))
+df_k9 <- load_df(file.path(data_dir, "admixture_unsup_global_k9.tsv"))
+df_k4 <- load_df(file.path(data_dir, "admixture_unsup_reg_weur_k4.tsv"))
 
 th <- theme_minimal(base_size = 9.5) +
   theme(
@@ -65,14 +65,16 @@ make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
          y = "Deviation from full coverage (TVD %)") + th
 }
 
-pA <- make_snp_panel(df_k7, "A. Global (K = 7): retained SNPs", ymax_lim = 26)
-pvals_k7 <- data.frame(
-  tier_lab = factor(tier_labels[1:2], levels = tier_labels),
-  y = c(max(df_k7$tvd_pct[df_k7$tier == 5000]) + 2.3,
-        max(df_k7$tvd_pct[df_k7$tier == 15000]) + 2.3),
-  label = c("p = 0.0082*", "p = 0.0026*")
+pA <- make_snp_panel(df_k9, "A. Global (K = 9): retained SNPs", ymax_lim = 25)
+pvals_k9 <- data.frame(
+  tier_lab = factor(tier_labels[1:4], levels = tier_labels),
+  y = c(max(df_k9$tvd_pct[df_k9$tier == 5000]) + 2.5,
+        max(df_k9$tvd_pct[df_k9$tier == 15000]) + 2.5,
+        max(df_k9$tvd_pct[df_k9$tier == 30000]) + 2.5,
+        max(df_k9$tvd_pct[df_k9$tier == 60000]) + 2.5),
+  label = c("p = 5.2e-6*", "p = 0.0061*", "p = 0.043*", "p = 0.017*")
 )
-pB <- make_tvd_panel(df_k7, "B. Global (K = 7): ADMIXTURE deviation", 1.024, pvals_k7)
+pB <- make_tvd_panel(df_k9, "B. Global (K = 9): ADMIXTURE deviation", 1.44, pvals_k9)
 
 pC <- make_snp_panel(df_k4, "C. Regional (K = 4): retained SNPs", ymax_lim = 22)
 pvals_k4 <- data.frame(
@@ -80,9 +82,9 @@ pvals_k4 <- data.frame(
   y = c(max(df_k4$tvd_pct[df_k4$tier == 5000]) + 2.5,
         max(df_k4$tvd_pct[df_k4$tier == 15000]) + 2.5,
         max(df_k4$tvd_pct[df_k4$tier == 30000]) + 2.5),
-  label = c("p = 1.3e-4*", "p = 0.015*", "p = 0.0010*")
+  label = c("p = 1.0e-4*", "p = 0.011*", "p = 7.1e-4*")
 )
-pD <- make_tvd_panel(df_k4, "D. Regional (K = 4): ADMIXTURE deviation", 1.142, pvals_k4)
+pD <- make_tvd_panel(df_k4, "D. Regional (K = 4): ADMIXTURE deviation", 1.13, pvals_k4)
 
 leg_df <- data.frame(
   m = factor(c("ldprio", "PLINK --indep-preferred", "PLINK (standard)"),

@@ -67,29 +67,34 @@ All scripts, sample lists, summary tables, and R plotting scripts to reproduce t
 
 ## 4. Downstream ADMIXTURE projection (`-P`) validation
 
-Modern diploid (`.DG`) HGDP genomes on the Human Origins autosomal panel (`593,124` SNPs; AADR v54.1), downsampled prior to QC and pseudo-haploidized across four rotated mixed-coverage replicates (`5k`, `15k`, `30k`, `60k`). Deviation is total variation distance (`TVD %`) against full-coverage diploid projection onto fixed anchor allele frequencies; `p`-values are two-sided paired Wilcoxon signed-rank tests (`ldprio` vs standard PLINK / PLINK preferred).
+Modern diploid (`.DG`) HGDP genomes on the Human Origins autosomal panel (`593,124` SNPs; AADR v54.1), downsampled prior to QC and pseudo-haploidized across four rotated mixed-coverage replicates (`5k`, `15k`, `30k`, `60k`). Reference allele frequencies were learned **unsupervised** on the anchors alone (aligned across pruning arms by optimal component matching; mean anchor alignment TVD `0.10–0.13%`) and held fixed (`-P`) when projecting test genomes. Deviation is total variation distance (`TVD %`) against full-coverage diploid projection; `p`-values are two-sided paired Wilcoxon signed-rank tests (`ldprio` vs standard PLINK / PLINK preferred).
 
-### Global (`K = 7`; 128 anchors, 24 admixed test genomes; unthinned pseudo-haploid floor `1.02%`)
-
-| Tier | PLINK SNPs | Preferred SNPs | `ldprio` SNPs | PLINK TVD | Preferred TVD | **`ldprio` TVD** | Wilcoxon `p` (vs PLINK / Pref) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5,000 (`n = 24`) | 1,698 | 2,018 (+18.8%) | **3,824 (+125.2%)** | 13.52% | 11.04% | **9.62%** | **0.0082** / 0.194 |
-| 15,000 (`n = 24`) | 5,067 | 6,029 (+19.0%) | **8,933 (+76.3%)** | 7.68% | 7.17% | **5.61%** | **0.0026** / **0.011** |
-| 30,000 (`n = 24`) | 10,139 | 12,060 (+18.9%) | **13,976 (+37.8%)** | 5.84% | 5.44% | **5.17%** | 0.175 / 0.539 |
-| 60,000 (`n = 24`) | 20,341 | 24,146 (+18.7%) | 23,773 (+16.9%) | 4.76% | 4.33% | **4.34%** | 0.089 / 0.324 |
-| **≤15,000 (`n = 48`)** | 3,382 | 4,024 (+19.0%) | **6,378 (+88.6%)** | 10.60% | 9.11% | **7.62%** | **9.1e-5** / **0.0090** |
-| **All tiers (`n = 96`)** | 9,311 | 11,063 (+18.8%) | **12,626 (+35.6%)** | 7.95% | 7.00% | **6.19%** | **7.5e-6** / **0.0074** |
-
-### Regional West Eurasian (`K = 4`; 90 anchors, `F_ST = 0.020–0.043`, 20 admixed test genomes; floor `1.14%`)
+### Unsupervised Global (`K = 9`; 172 anchors, 32 admixed test genomes; unthinned pseudo-haploid floor `1.44%`)
 
 | Tier | PLINK SNPs | Preferred SNPs | `ldprio` SNPs | PLINK TVD | Preferred TVD | **`ldprio` TVD** | Wilcoxon `p` (vs PLINK / Pref) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5,000 (`n = 20`) | 1,308 | 1,662 (+27.0%) | **3,396 (+159.6%)** | 16.83% | 14.38% | **11.16%** | **1.3e-4** / **0.019** |
-| 15,000 (`n = 20`) | 3,898 | 4,961 (+27.3%) | **7,797 (+100.0%)** | 8.73% | 8.13% | **6.17%** | **0.015** / 0.053 |
-| 30,000 (`n = 20`) | 7,818 | 9,962 (+27.4%) | **11,733 (+50.1%)** | 7.56% | 6.63% | **5.91%** | **0.0010** / 0.216 |
-| 60,000 (`n = 20`) | 15,626 | 19,898 (+27.3%) | 19,273 (+23.3%) | 4.99% | 3.95% | 4.61% | 0.571 / 0.097 |
-| **≤15,000 (`n = 40`)** | 2,603 | 3,311 (+27.2%) | **5,597 (+115.0%)** | 12.78% | 11.25% | **8.67%** | **2.7e-5** / **0.0028** |
-| **All tiers (`n = 80`)** | 7,163 | 9,121 (+27.3%) | **10,550 (+47.3%)** | 9.53% | 8.27% | **6.96%** | **6.0e-7** / **0.013** |
+| 5,000 (`n = 32`) | 1,619 | 1,819 (+12.4%) | **3,640 (+124.8%)** | 19.41% | 18.75% | **13.22%** | **5.2e-6** / **1.8e-5** |
+| 15,000 (`n = 32`) | 4,909 | 5,499 (+12.0%) | **8,194 (+66.9%)** | 12.52% | 11.41% | **10.06%** | **0.0061** / **0.021** |
+| 30,000 (`n = 32`) | 9,848 | 11,019 (+11.9%) | **12,870 (+30.7%)** | 8.27% | 7.24% | **7.16%** | **0.043** / 0.934 |
+| 60,000 (`n = 32`) | 19,627 | 21,984 (+12.0%) | **22,393 (+14.1%)** | 5.94% | 5.50% | **4.80%** | **0.017** / 0.144 |
+| **≤15,000 (`n = 64`)** | 3,264 | 3,659 (+12.1%) | **5,917 (+81.3%)** | 15.97% | 15.08% | **11.64%** | **1.7e-7** / **6.7e-6** |
+| **All tiers (`n = 128`)** | 9,001 | 10,080 (+12.0%) | **11,774 (+30.8%)** | 11.53% | 10.73% | **8.81%** | **6.6e-10** / **1.6e-5** |
+
+### Unsupervised Regional West Eurasian (`K = 4`; 90 anchors, `F_ST = 0.020–0.043`, 20 admixed test genomes; floor `1.13%`)
+
+| Tier | PLINK SNPs | Preferred SNPs | `ldprio` SNPs | PLINK TVD | Preferred TVD | **`ldprio` TVD** | Wilcoxon `p` (vs PLINK / Pref) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 (`n = 20`) | 1,308 | 1,662 (+27.0%) | **3,396 (+159.6%)** | 16.64% | 14.08% | **10.74%** | **1.0e-4** / **0.014** |
+| 15,000 (`n = 20`) | 3,898 | 4,961 (+27.3%) | **7,797 (+100.0%)** | 8.61% | 8.00% | **6.07%** | **0.011** / **0.036** |
+| 30,000 (`n = 20`) | 7,818 | 9,962 (+27.4%) | **11,733 (+50.1%)** | 7.53% | 6.54% | **5.85%** | **7.1e-4** / 0.189 |
+| 60,000 (`n = 20`) | 15,626 | 19,898 (+27.3%) | 19,273 (+23.3%) | 4.85% | 3.87% | 4.49% | 0.596 / 0.097 |
+| **≤15,000 (`n = 40`)** | 2,603 | 3,311 (+27.2%) | **5,597 (+115.0%)** | 12.63% | 11.04% | **8.41%** | **2.9e-6** / **0.0012** |
+| **All tiers (`n = 80`)** | 7,163 | 9,121 (+27.3%) | **10,550 (+47.3%)** | 9.41% | 8.12% | **6.79%** | **3.8e-7** / **0.0082** |
+
+### Supervised sensitivity check (`--supervised` + `-P`; Supplementary Table S9)
+
+- **Global `K = 7`** (`128` anchors, `24` test genomes, floor `1.02%`): `≤15k` (`n = 48`) `ldprio` **7.62%** vs PLINK `10.60%` (`−28.1%`, `p = 9.1e-5`) and Preferred `9.11%` (`−16.3%`, `p = 0.0090`); all tiers (`n = 96`) **6.19%** vs `7.95%` (`p = 7.5e-6`) and `7.00%` (`p = 0.0074`).
+- **Regional West Eurasian `K = 4`** (`90` anchors, `20` test genomes, floor `1.14%`): `≤15k` (`n = 40`) `ldprio` **8.67%** vs PLINK `12.78%` (`−32.2%`, `p = 2.7e-5`) and Preferred `11.25%` (`−23.0%`, `p = 0.0028`); all tiers (`n = 80`) **6.96%** vs `9.53%` (`p = 6.0e-7`) and `8.27%` (`p = 0.013`).
 
 ---
 

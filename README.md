@@ -67,8 +67,8 @@ Evaluated against PLINK 2 (`v2.0.0-b.1.4`, `--indep-pairwise 200 25 0.4` with an
 | 91 Southern Arc `<5%` genomes (mean / sparsest) | 19.7% / 19.6% | 23.1% / 23.7% *(best tier: 29.2% / 52.1%)* | **36.9% / 67.9%** *(91/91 wins)* |
 | Mixed-coverage downsampling, 5,000 sites (1240k) | 28.9% | 29.1% | **72.2%** *(2.50×)* |
 | Six Natufians nominated alone (1240k / HO) | 29.9% / 36.4% | 60.2% / 64.1% | **71.4% / 72.3%** |
-| ADMIXTURE global `K = 7` TVD (`≤15k` sites, `n = 48`) | 10.60% | 9.11% | **7.62%** *(−28.1%, p = 9.1e-5)* |
-| ADMIXTURE regional `K = 4` TVD (`≤15k` sites, `n = 40`) | 12.78% | 11.25% | **8.67%** *(−32.2%, p = 2.7e-5)* |
+| Unsupervised ADMIXTURE global `K = 9` TVD (`≤15k` sites, `n = 64`) | 15.97% | 15.08% | **11.64%** *(−27.1%, p = 1.7e-7)* |
+| Unsupervised ADMIXTURE regional `K = 4` TVD (`≤15k` sites, `n = 40`) | 12.63% | 11.04% | **8.41%** *(−33.4%, p = 2.9e-6)* |
 
 Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,150,639-SNP × 5,940-individual Southern Arc dataset (292 LD-reference samples, Apple M2 Pro, 8 threads), `ldprio v2.5.1` runs in **7.2 s** (`453 MB` RAM) for 6 priority samples and **14.3 s** (`940 MB` RAM) for all **1,340** low-coverage priority samples.
 
