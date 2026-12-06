@@ -46,7 +46,7 @@ make_snp_panel <- function(df, title, ymax_lim = 28) {
 }
 
 make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
-  ymax_all <- max(c(df$tvd_pct, pvals_df$y)) + 2.5
+  ymax_all <- max(c(df$tvd_pct, pvals_df$y)) + 2.8
   ggplot(df, aes(x = tier_lab, y = tvd_pct, fill = arm, colour = arm)) +
     geom_hline(yintercept = floor_pct, linetype = "dashed", colour = "#777777", linewidth = 0.4) +
     geom_boxplot(position = position_dodge(width = 0.78), width = 0.62, alpha = 0.25,
@@ -56,33 +56,54 @@ make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
     stat_summary(fun = mean, geom = "point", shape = 18, size = 2.4,
                  position = position_dodge(width = 0.78), show.legend = FALSE) +
     geom_text(data = pvals_df, aes(x = tier_lab, y = y, label = label),
-              inherit.aes = FALSE, colour = "#257de0", fontface = "bold", size = 3.0) +
+              inherit.aes = FALSE, colour = pvals_df$col, fontface = "bold", size = 2.65) +
     scale_fill_manual(values = cols) +
     scale_colour_manual(values = cols) +
-    scale_y_continuous(limits = c(0, ymax_all), breaks = seq(0, 45, 5), expand = expansion(mult = c(0, 0.02))) +
+    scale_y_continuous(limits = c(0, ymax_all), breaks = seq(0, 55, 5), expand = expansion(mult = c(0, 0.02))) +
     labs(title = title,
          x = "Downsampled called sites",
          y = "Deviation from full coverage (TVD %)") + th
 }
 
 pA <- make_snp_panel(df_k9, "A. Global (K = 9): retained SNPs", ymax_lim = 25)
+m9 <- sapply(c(5000, 15000, 30000, 60000), function(t) max(df_k9$tvd_pct[df_k9$tier == t]))
 pvals_k9 <- data.frame(
-  tier_lab = factor(tier_labels[1:4], levels = tier_labels),
-  y = c(max(df_k9$tvd_pct[df_k9$tier == 5000]) + 2.5,
-        max(df_k9$tvd_pct[df_k9$tier == 15000]) + 2.5,
-        max(df_k9$tvd_pct[df_k9$tier == 30000]) + 2.5,
-        max(df_k9$tvd_pct[df_k9$tier == 60000]) + 2.5),
-  label = c("p = 5.2e-6*", "p = 0.0061*", "p = 0.043*", "p = 0.017*")
+  tier_lab = factor(c(tier_labels[1], tier_labels[1],
+                      tier_labels[2], tier_labels[2],
+                      tier_labels[3],
+                      tier_labels[4]), levels = tier_labels),
+  y = c(m9[1] + 5.0, m9[1] + 2.1,
+        m9[2] + 5.0, m9[2] + 2.1,
+        m9[3] + 2.3,
+        m9[4] + 2.3),
+  label = c("p = 5.2e-6*", "p = 1.8e-5*",
+            "p = 0.0061*", "p = 0.021*",
+            "p = 0.043*",
+            "p = 0.017*"),
+  col = c("#555555", "#d95f1e",
+          "#555555", "#d95f1e",
+          "#555555",
+          "#555555"),
+  stringsAsFactors = FALSE
 )
 pB <- make_tvd_panel(df_k9, "B. Global (K = 9): ADMIXTURE deviation", 1.44, pvals_k9)
 
 pC <- make_snp_panel(df_k4, "C. Regional (K = 4): retained SNPs", ymax_lim = 22)
+m4 <- sapply(c(5000, 15000, 30000, 60000), function(t) max(df_k4$tvd_pct[df_k4$tier == t]))
 pvals_k4 <- data.frame(
-  tier_lab = factor(tier_labels[1:3], levels = tier_labels),
-  y = c(max(df_k4$tvd_pct[df_k4$tier == 5000]) + 2.5,
-        max(df_k4$tvd_pct[df_k4$tier == 15000]) + 2.5,
-        max(df_k4$tvd_pct[df_k4$tier == 30000]) + 2.5),
-  label = c("p = 1.0e-4*", "p = 0.011*", "p = 7.1e-4*")
+  tier_lab = factor(c(tier_labels[1], tier_labels[1],
+                      tier_labels[2], tier_labels[2],
+                      tier_labels[3]), levels = tier_labels),
+  y = c(m4[1] + 4.4, m4[1] + 1.9,
+        m4[2] + 4.4, m4[2] + 1.9,
+        m4[3] + 2.1),
+  label = c("p = 1.0e-4*", "p = 0.014*",
+            "p = 0.011*",  "p = 0.036*",
+            "p = 7.1e-4*"),
+  col = c("#555555", "#d95f1e",
+          "#555555", "#d95f1e",
+          "#555555"),
+  stringsAsFactors = FALSE
 )
 pD <- make_tvd_panel(df_k4, "D. Regional (K = 4): ADMIXTURE deviation", 1.13, pvals_k4)
 
