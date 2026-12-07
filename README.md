@@ -1,5 +1,7 @@
 # ldprio
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24945735.svg)](https://doi.org/10.5281/zenodo.24945735)
+
 LD pruning that preserves the SNPs your low-coverage samples actually cover — standalone Rust binary, no PLINK or Python required.
 
 Standard `plink --indep-pairwise` picks one surviving SNP per LD block without looking at per-sample missingness, discarding most of the few sites a low-coverage or ancient sample covers. PLINK 2's `--indep-preferred` can protect a list of SNPs, but when two listed SNPs conflict it falls back to allele frequency, so it cannot decide between samples that need different SNPs from the same block. `ldprio` estimates LD from high-quality diploids (`--ld-samples`) and resolves each block by which `--priority-samples` are called there and how many sites each already has, favouring the sparsest, while keeping the output strictly LD-independent.
