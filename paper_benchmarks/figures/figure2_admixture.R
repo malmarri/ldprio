@@ -42,7 +42,7 @@ make_snp_panel <- function(df, title, ymax_lim = 28) {
     scale_y_continuous(limits = c(0, ymax_lim), breaks = seq(0, ymax_lim, 5), expand = expansion(mult = c(0, 0.02))) +
     labs(title = title,
          x = "Downsampled called sites",
-         y = "Kept LD-independent SNPs (thousands)") + th
+         y = "Kept LD-pruned SNPs (thousands)") + th
 }
 
 make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
