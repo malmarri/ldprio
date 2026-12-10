@@ -42,7 +42,7 @@ pB <- ggplot(B, aes(coverage, 100 * share, colour = method, linetype = design)) 
 D <- read.csv(file.path(data_dir, "figure1_panelC_natufians.csv"))
 D$method <- factor(D$method, c("PLINK", "PLINK preferred", "ldprio"))
 ord <- unique(D[order(D$called), c("sample", "called")])
-short <- function(x) sub("_.*$", "", x)
+short <- function(x) sub("_published$", "", x)
 D$label <- factor(paste0(short(D$sample), "\n", formatC(D$called, format = "d", big.mark = ",")),
                   paste0(short(ord$sample), "\n", formatC(ord$called, format = "d", big.mark = ",")))
 pC <- ggplot(D, aes(label, 100 * share, fill = method)) +
