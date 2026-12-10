@@ -10,9 +10,9 @@ SL="$SCRIPT_DIR/../sample_lists"
 OUT="$WORKDIR/04_priority_sweep"
 mkdir -p "$OUT"
 
-# Sparsest-first and seeded random orderings of the 1,334 extra low-coverage genomes
+# Sparsest-first and published random order (sweep_extra_1334.tsv is already in order_rand1)
 sort -t$'\t' -k3,3n "$SL/sweep_extra_1334.tsv" | awk '{print $1"\t"$2}' > "$OUT/extra_sparse.txt"
-python3 -c "import random, sys; lines=[l.split()[:2] for l in open(sys.argv[1])]; rng=random.Random(1); rng.shuffle(lines); print('\n'.join(f'{a}\t{b}' for a,b in lines))" "$SL/sweep_extra_1334.tsv" > "$OUT/extra_rand1.txt"
+cut -f1,2 "$SL/sweep_extra_1334.tsv" > "$OUT/extra_rand1.txt"
 
 for ord in sparse rand1; do
   for k in 0 10 25 50 100 250 500 1000 1334; do

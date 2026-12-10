@@ -148,7 +148,7 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
     }
     let excess_het_mode: Option<Result<f64, ()>> = match args.excess_het.as_deref() {
         None => None,
-        Some(s) if s.eq_ignore_ascii_case("auto") => Some(Err(())), // Err(()) = auto Bonferroni
+        Some(s) if s.eq_ignore_ascii_case("auto") => Some(Err(())), // Err(()) = auto (p < 1e-4 if n<100 else 1e-6, -F_IS >= 0.20)
         Some(s) => {
             let p: f64 = s.parse().map_err(|_| {
                 format!(
