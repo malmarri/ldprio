@@ -23,7 +23,7 @@ pA <- ggplot(A, aes(called, 100 * share, colour = method)) +
   scale_x_log10(limits = c(4.7e3, 6.2e4), breaks = c(5e3, 1e4, 2e4, 5e4), labels = c("5k", "10k", "20k", "50k")) +
   scale_y_continuous(limits = c(10, 75), breaks = seq(20, 70, 10), labels = pct) +
   scale_colour_manual(values = cols, guide = "none") +
-  labs(title = "A. Low-coverage cohort (n = 91, <5%)", x = "Called sites per individual (log scale)", y = "Share of sites kept") + th
+  labs(title = "A. Low-coverage cohort (n = 91, <5% SNP coverage)", x = "Called sites per individual (log scale)", y = "Share of sites kept") + th
 
 # Panel B: Controlled downsampling (20 ancient genomes x 5 levels, uniform vs mixed)
 B <- read.csv(file.path(data_dir, "figure1_panelB_downsample.csv"))
