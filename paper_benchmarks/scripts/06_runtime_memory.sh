@@ -37,3 +37,23 @@ bench_ldprio() {
 
 bench_ldprio "natufians6" "$OUT/prio_6.txt"
 bench_ldprio "lowcov1340" "$OUT/prio_1340.txt"
+
+echo "=== PLINK 2 (8 threads, standard and --indep-preferred) ==="
+"$PLINK2_BIN" --bfile "$SOUTHERN_ARC_BFILE" --keep "$OUT/prio_6.txt" --autosome \
+  --geno 0.999999 --write-snplist --out "$OUT/pref6" --threads 8 > /dev/null 2>&1
+for mode in plain pref; do
+  extra=()
+  [ "$mode" = "pref" ] && extra=(--indep-preferred "$OUT/pref6.snplist")
+  "$PLINK2_BIN" --bfile "$SOUTHERN_ARC_BFILE" --keep "$SL/ld_samples_292.txt" --autosome \
+    --maf 0.01 --geno 0.05 --indep-pairwise 200 25 0.4 "${extra[@]}" \
+    --threads 8 --out "$OUT/plink_${mode}" > /dev/null 2>&1
+  : > "$OUT/plink_${mode}_times"
+  for _ in $(seq "$N"); do
+    /usr/bin/time -l "$PLINK2_BIN" --bfile "$SOUTHERN_ARC_BFILE" --keep "$SL/ld_samples_292.txt" --autosome \
+      --maf 0.01 --geno 0.05 --indep-pairwise 200 25 0.4 "${extra[@]}" \
+      --threads 8 --out "$OUT/plink_${mode}" > /dev/null 2> "$OUT/t.err"
+    awk '/ real /{t=$1} /maximum resident set size/{m=$1/1048576} END{printf "%s %.0f\n", t, m}' "$OUT/t.err" >> "$OUT/plink_${mode}_times"
+  done
+  sort -n "$OUT/plink_${mode}_times" | awk -v m="$mode" -v n="$N" \
+    '{t[NR]=$1; if($2>mb)mb=$2} END{printf "plink2_%s threads=8 runs=%d median_s=%.1f min_s=%.1f max_s=%.1f peak_MB=%d\n", m, n, t[int((n+1)/2)], t[1], t[n], mb}'
+done

@@ -22,11 +22,18 @@ impl Fam {
         let mut by_pair: HashMap<(String, String), usize> = HashMap::new();
         let mut dupes: Vec<String> = Vec::new();
 
-        for line in reader.lines() {
+        for (line_no, line) in reader.lines().enumerate() {
             let line = line.map_err(|e| format!("ERROR: reading {}: {}", path.display(), e))?;
             let mut it = line.split_whitespace();
-            let (Some(fid), Some(iid)) = (it.next(), it.next()) else {
+            let Some(fid) = it.next() else {
                 continue;
+            };
+            let Some(iid) = it.next() else {
+                return Err(format!(
+                    "ERROR: malformed .fam line {} in {} (expected at least 2 columns, got 1)",
+                    line_no + 1,
+                    path.display()
+                ));
             };
             let idx = samples.len();
             let fid_s = fid.to_string();
@@ -230,10 +237,11 @@ impl Bim {
                 continue;
             };
             let id = fields[1].to_string();
-            let pos = fields
-                .get(3)
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
+            let pos = match fields[3].parse::<i64>() {
+                Ok(bp) if bp < 0 => continue, // PLINK convention: negative bp excludes variant
+                Ok(bp) => bp as u64,
+                Err(_) => 0,
+            };
             if !seen.insert(id.clone()) && dupe_set.insert(id.clone()) {
                 dupes.push(id.clone());
             }

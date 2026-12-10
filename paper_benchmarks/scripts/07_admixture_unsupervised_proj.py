@@ -122,10 +122,12 @@ def main():
 
     if args.mode == "k9":
         K = 9
+        seed_base = 300
         anc_tsv = os.path.join(sl, "anchors_k9_unsup.tsv")
         tst_tsv = os.path.join(sl, "test_k9_unsup.tsv")
     else:
         K = 4
+        seed_base = 200
         anc_tsv = os.path.join(sl, "admixture_k4_anchors.tsv")
         tst_tsv = os.path.join(sl, "admixture_k4_test.tsv")
 
@@ -190,7 +192,7 @@ def main():
 
     for r in range(1, 5):
         thin_p = f"{d}/thin_r{r}"
-        run_q([thin_bin, f"{d}/test_raw593k", thin_p, str(300 + r), "5000,15000,30000,60000", "1"])
+        run_q([thin_bin, f"{d}/test_raw593k", thin_p, str(seed_base + r), "5000,15000,30000,60000", "1"])
         keep_lines = []
         with open(f"{d}/rep{r}_tiers.tsv") as f:
             next(f)
@@ -256,7 +258,10 @@ def main():
 
     out_tsv = os.path.join(d, f"admixture_unsup_{args.mode}.tsv")
     with open(out_tsv, "w") as fout:
-        fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\n")
+        if args.mode == "k9":
+            fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\tmax_err\n")
+        else:
+            fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\n")
         for r in range(1, 5):
             tier_map = {}
             with open(f"{d}/rep{r}_tiers.tsv") as f:
@@ -273,7 +278,12 @@ def main():
                 q_t = load_test_Q(f"{d}/admix_{arm}_r{r}.fam", os.path.join(runs, f"admix_{arm}_r{r}.{K}.Q"), perm)
                 cnts = count_called(f"{d}/admix_{arm}_r{r}", anchor_ids)
                 for iid in sorted(q_t):
-                    fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{tvd(q_t[iid], q_full[iid]):.6f}\n")
+                    t_val = tvd(q_t[iid], q_full[iid])
+                    if args.mode == "k9":
+                        me = max(abs(x - y) for x, y in zip(q_t[iid], q_full[iid]))
+                        fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{t_val:.6f}\t{me:.6f}\n")
+                    else:
+                        fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{t_val:.6f}\n")
     print(f"Wrote {out_tsv}")
 
 

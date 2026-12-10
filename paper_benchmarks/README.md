@@ -1,6 +1,6 @@
 # Paper Benchmarks & Reproducibility
 
-This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S8, and Figures 1–2 in the `ldprio` manuscript.
+This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S9, and Figures 1–2 in the `ldprio` manuscript.
 
 ## Datasets
 
@@ -46,7 +46,11 @@ bash paper_benchmarks/scripts/03_natufian_benchmark.sh
 # (iv) Priority-sample scaling sweep (6 Natufians + up to 1,334 extra low-coverage genomes; Fig. 1D)
 bash paper_benchmarks/scripts/04_priority_sweep.sh
 
-# (v) Downstream ADMIXTURE projection (-P) validation: Global K = 7 (Fig. 2A-B, Table S7) & Regional K = 4 (Fig. 2C-D, Table S8)
+# (v) Downstream unsupervised ADMIXTURE projection (-P) validation: Global K = 9 (Fig. 2A-B, Table S7) & Regional K = 4 (Fig. 2C-D, Table S8)
+python3 paper_benchmarks/scripts/07_admixture_unsupervised_proj.py --mode k9
+python3 paper_benchmarks/scripts/07_admixture_unsupervised_proj.py --mode k4
+
+# (v, sensitivity check) Supervised ADMIXTURE (--supervised + -P): Global K = 7 & Regional K = 4 (Table S9)
 python3 paper_benchmarks/scripts/05_admixture_validation.py --mode k7
 python3 paper_benchmarks/scripts/05_admixture_validation.py --mode k4
 

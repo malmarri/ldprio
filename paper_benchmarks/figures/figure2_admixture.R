@@ -18,8 +18,8 @@ load_df <- function(path) {
   d
 }
 
-df_k9 <- load_df("/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/admixture_unsup_global_k9.tsv")
-df_k4 <- load_df("/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/admixture_unsup_reg_weur_k4.tsv")
+df_k9 <- load_df("../summary_data/admixture_unsup_global_k9.tsv")
+df_k4 <- load_df("../summary_data/admixture_unsup_reg_weur_k4.tsv")
 
 th <- theme_minimal(base_size = 9.0) +
   theme(
@@ -71,7 +71,7 @@ make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
 }
 
 # Read unthinned pseudo-haploid floors from archived metadata
-meta <- read.delim("/Users/mohamedalmarri/Documents/LDPRIO2/ldprio/paper_benchmarks/summary_data/admixture_audit_metadata.tsv",
+meta <- read.delim("../summary_data/admixture_audit_metadata.tsv",
                    stringsAsFactors = FALSE)
 floor_k9 <- as.numeric(meta$value[meta$benchmark == "global_k9_unsup" & meta$metric == "unthinned_ph_floor_tvd_pct"])
 floor_k4 <- as.numeric(meta$value[meta$benchmark == "reg_weur_k4_unsup" & meta$metric == "unthinned_ph_floor_tvd_pct"])
@@ -141,8 +141,8 @@ key <- ggplot(leg_df, aes(x, y, fill = m)) +
 g <- ggplotGrob(key)$grobs
 leg <- g[[which(sapply(g, function(x) x$name) == "guide-box")]]
 
-out_png <- "/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/figure2_admixture.png"
-out_pdf <- "/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/figure2_admixture.pdf"
+out_png <- "figure2_admixture.png"
+out_pdf <- "figure2_admixture.pdf"
 
 for (fmt in c("png", "pdf")) {
   if (fmt == "png") png(out_png, width = 7.4, height = 6.4, units = "in", res = 600)
