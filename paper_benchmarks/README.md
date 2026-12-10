@@ -34,13 +34,13 @@ cp paper_benchmarks/config.env.example paper_benchmarks/config.env
 ```bash
 source paper_benchmarks/config.env
 
-# (i) Southern Arc <5% low-coverage cohort (n = 91) + r² = 0.45 panel-size control (Fig. 1A, Tables S3 & S6)
+# (i) Southern Arc <5% low-coverage cohort (n = 91) + r² = 0.45 panel-size control (Fig. 1A, Tables S2 & S3)
 bash paper_benchmarks/scripts/01_southern_arc_lt5pct.sh
 
-# (ii) Controlled coverage downsampling: 20 ancient genomes x 5 tiers x 3 reps, uniform & mixed (Fig. 1B, Tables S2 & S4)
+# (ii) Controlled coverage downsampling: 20 ancient genomes x 5 tiers x 3 reps, uniform & mixed (Fig. 1B, Tables S4 & S5)
 bash paper_benchmarks/scripts/02_controlled_downsampling.sh
 
-# (iii) Six Epipaleolithic Natufians, physical-window checks, LD-independence verification (Fig. 1C, Table S5)
+# (iii) Six Epipaleolithic Natufians, physical-window checks, LD-independence verification (Fig. 1C, Table S6)
 bash paper_benchmarks/scripts/03_natufian_benchmark.sh
 
 # (iv) Priority-sample scaling sweep (6 Natufians + up to 1,334 extra low-coverage genomes; Fig. 1D)
