@@ -1,0 +1,14 @@
+benchmark	metric	value
+global_k9_unsup	qc_snps	486182
+global_k9_unsup	anchor_alignment_tvd_pct	0.10
+global_k9_unsup	anchor_alignment_tvd_max_pct	0.14
+global_k9_unsup	unthinned_ph_floor_tvd_pct	1.44
+reg_weur_k4_unsup	qc_snps	442023
+reg_weur_k4_unsup	anchor_alignment_tvd_pct	0.13
+reg_weur_k4_unsup	unthinned_ph_floor_tvd_pct	1.13
+reg_weur_k4_unsup	fst_BEDB_BRAH	0.0405692
+reg_weur_k4_unsup	fst_BEDB_RUS	0.0429823
+reg_weur_k4_unsup	fst_BEDB_SARD	0.0369835
+reg_weur_k4_unsup	fst_BRAH_RUS	0.0226343
+reg_weur_k4_unsup	fst_BRAH_SARD	0.0336821
+reg_weur_k4_unsup	fst_RUS_SARD	0.019996

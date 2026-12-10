@@ -122,7 +122,7 @@ def main():
         with open(f"{d}/rep{r+1}_tiers.tsv", "w") as f:
             f.write("fid\tiid\tpop\ttarget_snps\n")
             for row in tests:
-                fid, iid, pop, _, k = row[0], row[1], row[2], int(row[3]), int(row[4])
+                fid, iid, pop, k = row[0], row[1], row[2], int(row[-1])
                 f.write(f"{fid}\t{iid}\t{pop}\t{TIERS[(k + r) % 4]}\n")
 
     def write_pop(bfile):

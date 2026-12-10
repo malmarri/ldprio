@@ -1,10 +1,9 @@
 #!/usr/bin/env Rscript
 # Figure 2: Downstream unsupervised ADMIXTURE projection validation (600 dpi PNG + vector PDF).
-# Run from paper_benchmarks/figures/: Rscript figure2_admixture.R
 suppressMessages({library(ggplot2); library(grid)})
 
 set.seed(42)
-data_dir <- "../summary_data"
+
 tier_labels <- c("5k\n(0.8%)", "15k\n(2.5%)", "30k\n(5.1%)", "60k\n(10.1%)")
 cols <- c("PLINK (standard)" = "#7a7a7a", "PLINK --indep-preferred" = "#f47230", "ldprio" = "#257de0")
 
@@ -19,8 +18,8 @@ load_df <- function(path) {
   d
 }
 
-df_k9 <- load_df(file.path(data_dir, "admixture_unsup_global_k9.tsv"))
-df_k4 <- load_df(file.path(data_dir, "admixture_unsup_reg_weur_k4.tsv"))
+df_k9 <- load_df("/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/admixture_unsup_global_k9.tsv")
+df_k4 <- load_df("/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/admixture_unsup_reg_weur_k4.tsv")
 
 th <- theme_minimal(base_size = 9.0) +
   theme(
@@ -71,48 +70,62 @@ make_tvd_panel <- function(df, title, floor_pct, pvals_df) {
          y = "Deviation from full coverage (TVD %)") + th
 }
 
+# Read unthinned pseudo-haploid floors from archived metadata
+meta <- read.delim("/Users/mohamedalmarri/Documents/LDPRIO2/ldprio/paper_benchmarks/summary_data/admixture_audit_metadata.tsv",
+                   stringsAsFactors = FALSE)
+floor_k9 <- as.numeric(meta$value[meta$benchmark == "global_k9_unsup" & meta$metric == "unthinned_ph_floor_tvd_pct"])
+floor_k4 <- as.numeric(meta$value[meta$benchmark == "reg_weur_k4_unsup" & meta$metric == "unthinned_ph_floor_tvd_pct"])
+
+fmt_p <- function(p) {
+  if (p < 0.001) {
+    s <- sprintf("%.1e", p)
+    sub("e-0", "e-", s)
+  } else if (p < 0.01) {
+    sprintf("%.4f", p)
+  } else if (p < 0.1) {
+    sprintf("%.3f", p)
+  } else {
+    sprintf("%.2f", p)
+  }
+}
+
+make_holm_pvals <- function(df, dy_top, dy_bot) {
+  tiers <- c(5000, 15000, 30000, 60000)
+  raw_p <- numeric(8)
+  for (i in seq_along(tiers)) {
+    sub <- df[df$tier == tiers[i], ]
+    w <- reshape(sub[, c("rep", "iid", "arm", "tvd")], idvar = c("rep", "iid"), timevar = "arm", direction = "wide")
+    l <- w[["tvd.ldprio"]]
+    p <- w[["tvd.PLINK (standard)"]]
+    pr <- w[["tvd.PLINK --indep-preferred"]]
+    raw_p[2*i - 1] <- suppressWarnings(wilcox.test(l, p, paired = TRUE, exact = TRUE)$p.value)
+    raw_p[2*i]     <- suppressWarnings(wilcox.test(l, pr, paired = TRUE, exact = TRUE)$p.value)
+  }
+  adj_p <- p.adjust(raw_p, method = "holm")
+  maxy <- sapply(tiers, function(t) max(df$tvd_pct[df$tier == t]))
+  ys <- as.numeric(rbind(maxy + dy_top, maxy + dy_bot))
+  labs <- paste0("p = ", sapply(adj_p, fmt_p), ifelse(adj_p < 0.05, "*", ""))
+  data.frame(
+    tier_lab = factor(rep(tier_labels, each = 2), levels = tier_labels),
+    y = ys,
+    label = labs,
+    col = rep(c("#4d4d4d", "#d95f1e"), 4),
+    face = ifelse(adj_p < 0.05, "bold", "plain"),
+    stringsAsFactors = FALSE
+  )
+}
+
+# Row 1: Global + Fine Eurasian K = 9 (unsupervised + -P)
 pA <- make_snp_panel(df_k9, "A   Global (K = 9): retained SNPs", ymax_lim = 25)
-m9 <- sapply(c(5000, 15000, 30000, 60000), function(t) max(df_k9$tvd_pct[df_k9$tier == t]))
-pvals_k9 <- data.frame(
-  tier_lab = factor(rep(tier_labels, each = 2), levels = tier_labels),
-  y = c(m9[1] + 5.0, m9[1] + 2.1,
-        m9[2] + 5.0, m9[2] + 2.1,
-        m9[3] + 5.0, m9[3] + 2.1,
-        m9[4] + 5.0, m9[4] + 2.1),
-  label = c("p = 5.2e-6*", "p = 1.8e-5*",
-            "p = 0.0061*", "p = 0.021*",
-            "p = 0.043*",  "p = 0.93",
-            "p = 0.017*",  "p = 0.14"),
-  col = rep(c("#4d4d4d", "#d95f1e"), 4),
-  face = c("bold", "bold",
-           "bold", "bold",
-           "bold", "plain",
-           "bold", "plain"),
-  stringsAsFactors = FALSE
-)
-pB <- make_tvd_panel(df_k9, "B   Global (K = 9): ADMIXTURE deviation", 1.44, pvals_k9)
+pvals_k9 <- make_holm_pvals(df_k9, dy_top = 5.0, dy_bot = 2.1)
+pB <- make_tvd_panel(df_k9, "B   Global (K = 9): ADMIXTURE deviation", floor_k9, pvals_k9)
 
+# Row 2: Regional West Eurasian K = 4 (unsupervised + -P)
 pC <- make_snp_panel(df_k4, "C   Regional (K = 4): retained SNPs", ymax_lim = 22)
-m4 <- sapply(c(5000, 15000, 30000, 60000), function(t) max(df_k4$tvd_pct[df_k4$tier == t]))
-pvals_k4 <- data.frame(
-  tier_lab = factor(rep(tier_labels, each = 2), levels = tier_labels),
-  y = c(m4[1] + 4.4, m4[1] + 1.9,
-        m4[2] + 4.4, m4[2] + 1.9,
-        m4[3] + 4.4, m4[3] + 1.9,
-        m4[4] + 4.4, m4[4] + 1.9),
-  label = c("p = 1.0e-4*", "p = 0.014*",
-            "p = 0.011*",  "p = 0.036*",
-            "p = 7.1e-4*", "p = 0.19",
-            "p = 0.60",    "p = 0.097"),
-  col = rep(c("#4d4d4d", "#d95f1e"), 4),
-  face = c("bold",  "bold",
-           "bold",  "bold",
-           "bold",  "plain",
-           "plain", "plain"),
-  stringsAsFactors = FALSE
-)
-pD <- make_tvd_panel(df_k4, "D   Regional (K = 4): ADMIXTURE deviation", 1.13, pvals_k4)
+pvals_k4 <- make_holm_pvals(df_k4, dy_top = 4.4, dy_bot = 1.9)
+pD <- make_tvd_panel(df_k4, "D   Regional (K = 4): ADMIXTURE deviation", floor_k4, pvals_k4)
 
+# Shared top legend matching Figure 1 order
 leg_df <- data.frame(
   m = factor(c("ldprio", "PLINK --indep-preferred", "PLINK (standard)"),
              levels = c("ldprio", "PLINK --indep-preferred", "PLINK (standard)")),
@@ -128,9 +141,12 @@ key <- ggplot(leg_df, aes(x, y, fill = m)) +
 g <- ggplotGrob(key)$grobs
 leg <- g[[which(sapply(g, function(x) x$name) == "guide-box")]]
 
+out_png <- "/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/figure2_admixture.png"
+out_pdf <- "/Users/mohamedalmarri/Documents/LDPRIO2/benchmarks/admixture/figure2_admixture.pdf"
+
 for (fmt in c("png", "pdf")) {
-  if (fmt == "png") png("figure2_admixture.png", width = 7.4, height = 6.4, units = "in", res = 600)
-  else pdf("figure2_admixture.pdf", width = 7.4, height = 6.4)
+  if (fmt == "png") png(out_png, width = 7.4, height = 6.4, units = "in", res = 600)
+  else pdf(out_pdf, width = 7.4, height = 6.4)
   grid.newpage()
   pushViewport(viewport(layout = grid.layout(3, 2, heights = unit(c(0.32, 1, 1), c("in", "null", "null")))))
   pushViewport(viewport(layout.pos.row = 1, layout.pos.col = 1:2)); grid.draw(leg); popViewport()
@@ -140,4 +156,4 @@ for (fmt in c("png", "pdf")) {
   print(pD, vp = viewport(layout.pos.row = 3, layout.pos.col = 2))
   invisible(dev.off())
 }
-cat("Wrote 600 dpi figure2_admixture.png and figure2_admixture.pdf\n")
+cat("Wrote 600 dpi", out_png, "and", out_pdf, "\n")
