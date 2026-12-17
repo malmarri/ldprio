@@ -1,6 +1,6 @@
 # Paper Benchmarks & Reproducibility
 
-This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S9, and Figures 1–2 in the `ldprio` manuscript.
+This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S9, Supplementary Figures S1–S5, and Figures 1–2 in the `ldprio` manuscript.
 
 ## Datasets
 
@@ -8,6 +8,7 @@ No genotype data are redistributed here. All datasets are publicly available on 
 
 1. **Southern Arc dataset** (Lazaridis et al., 2022; 1,150,639 autosomal 1240k SNPs × 5,940 individuals): https://doi.org/10.7910/DVN/3AR0CD
 2. **Allen Ancient DNA Resource (AADR v54.1, Human Origins panel)** (Mallick et al., 2024; incorporating the HGDP modern diploid genomes of Bergström et al., 2020): https://doi.org/10.7910/DVN/FFIDCW
+3. **Allen Ancient DNA Resource (AADR v66.2M, 2.14M-SNP panel)** (Mallick et al., 2024; for downstream `smartpca` projection benchmarks): https://reich.hms.harvard.edu/allen-ancient-dna-resource-aadr-downloadable-genotypes-present-day-and-ancient-dna-data
 
 ## Prerequisites
 
@@ -15,7 +16,8 @@ No genotype data are redistributed here. All datasets are publicly available on 
 - `thin` downsampling utility (`cargo build --release` inside `paper_benchmarks/thin_tool/`)
 - `plink2` v2.0.0-b.1.4+
 - `admixture` v1.3.0 (for downstream ADMIXTURE projection benchmarks)
-- Python 3.9+ and R (`ggplot2`, `scales`, `grid`)
+- `smartpca` v18725+ (`DReichLab/EIG` with `newshrink: YES` support, for downstream PCA projection benchmarks)
+- Python 3.9+ (`numpy`, `Pillow`) and R (`ggplot2`, `scales`, `grid`)
 
 ## Setup
 
@@ -46,32 +48,44 @@ bash paper_benchmarks/scripts/03_natufian_benchmark.sh
 # (iv) Priority-sample scaling sweep (6 Natufians + up to 1,334 extra low-coverage genomes; Fig. 1D)
 bash paper_benchmarks/scripts/04_priority_sweep.sh
 
-# (v) Downstream unsupervised ADMIXTURE projection (-P) validation: Global K = 9 (Fig. 2A-B, Table S7) & Regional K = 4 (Fig. 2C-D, Table S8)
+# (v) Downstream self-referenced unsupervised ADMIXTURE projection (-P) validation (5k/10k/20k/40k): Global K = 9, Regional W/SC Eurasia K = 4, Sub-regional East Asia K = 3 (Fig. 2A-C, Tables S7-S8)
 python3 paper_benchmarks/scripts/07_admixture_unsupervised_proj.py --mode k9
 python3 paper_benchmarks/scripts/07_admixture_unsupervised_proj.py --mode k4
+python3 paper_benchmarks/scripts/07_admixture_unsupervised_proj.py --mode eas
 
-# (v, sensitivity check) Supervised ADMIXTURE (--supervised + -P): Global K = 7 & Regional K = 4 (Table S9)
-python3 paper_benchmarks/scripts/05_admixture_validation.py --mode k7
-python3 paper_benchmarks/scripts/05_admixture_validation.py --mode k4
+# (vi) Downstream single-run joint smartpca v18725 projection on AADR v66.2M (5k/10k/20k/40k; Global, Regional W/SC Eurasia, Sub-regional East Asia; Fig. 2D-I, Table S9)
+# Each run also computes the unthinned joint pseudo-haploid floor and writes scatter_<mode>.tsv
+# (concatenated into summary_data/figure3_pca_scatter_5k10k.tsv for Fig. 2G-I and Supp. Figs. S1-S2)
+python3 paper_benchmarks/scripts/08_smartpca_validation.py --mode global
+python3 paper_benchmarks/scripts/08_smartpca_validation.py --mode regional
+python3 paper_benchmarks/scripts/08_smartpca_validation.py --mode eas
+python3 paper_benchmarks/scripts/08_smartpca_validation.py --merge-scatter paper_benchmarks/summary_data/figure3_pca_scatter_5k10k.tsv
+
+# Exact paired Wilcoxon + Holm-adjusted statistics across all downstream ADMIXTURE & smartpca tables
+Rscript paper_benchmarks/scripts/09_downstream_stats.R
+
+# Genome-wide PC1-PC4 SNP-loading Manhattan plots (Supplementary Figures S3-S5)
+python3 paper_benchmarks/scripts/10_pca_loadings.py --panel all
 
 # Runtime and peak memory (6 Natufians and all 1,340 low-coverage samples, 1 & 8 threads)
 bash paper_benchmarks/scripts/06_runtime_memory.sh
 ```
 
-## Regenerating Figures 1 and 2 Directly
+## Regenerating Figures Directly
 
-Summary tables for all panels are included in `summary_data/`, so Figures 1 and 2 can be regenerated directly without re-running the genotype pipelines:
+Summary tables for all panels are included in `summary_data/`, so Figures 1, 2, and Supplementary Figures S1–S2 can be regenerated directly without re-running the genotype pipelines:
 
 ```bash
 cd paper_benchmarks/figures
 Rscript figure1_4panel.R
-Rscript figure2_admixture.R
+Rscript figure2_downstream.R
+Rscript figure3_pca_scatter.R
 ```
 
 ## Directory Layout
 
-- `sample_lists/` — exact FID/IID lists and anchor/test assignments for every benchmark
-- `thin_tool/` — standalone Rust pseudo-haploid downsampler used in benchmarks (ii) and (v)
-- `scripts/` — parameterized bash/Python scripts for benchmarks (i)–(v) and runtime/memory
+- `sample_lists/` — exact FID/IID lists and anchor/test assignments for every benchmark (including `sweep_heldout_200.tsv`, the 200 non-nominated low-coverage genomes archived from Benchmark iv)
+- `thin_tool/` — standalone Rust pseudo-haploid downsampler used in benchmarks (ii) and (v–vi)
+- `scripts/` — parameterized bash/Python/R scripts for benchmarks (i)–(vi), downstream statistics (`09_downstream_stats.R`), and runtime/memory
 - `summary_data/` — lightweight per-sample and per-tier summary CSV/TSV outputs from the paper
-- `figures/` — R scripts reproducing Figure 1 (`figure1_4panel.R`) and Figure 2 (`figure2_admixture.R`)
+- `figures/` — R scripts reproducing Figure 1 (`figure1_4panel.R`), Figure 2 (`figure2_downstream.R`), and Supplementary Figures S1–S2 (`figure3_pca_scatter.R`)

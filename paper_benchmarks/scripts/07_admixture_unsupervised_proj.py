@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
-"""Benchmark (v): Unsupervised ADMIXTURE + -P projection validation (Figure 2, Tables S7-S8).
+"""Benchmark (v): Self-referenced unsupervised ADMIXTURE + -P projection validation
+(Figure 2A-C, Supplementary Tables S7-S8).
 
-Reproduces both:
-  --mode k9 : Global + Fine Eurasian K=9 (172 anchors across 9 pops, 32 admixed test genomes, 486,182 QC SNPs)
-  --mode k4 : Regional Western Eurasian K=4 (90 anchors across 4 pops, 20 admixed test genomes, 442,023 QC SNPs)
+Reproduces all three geographic scales at 5,000, 10,000, 20,000, and 40,000 called sites:
+  --mode k9  : Global HGDP K=9 (172 anchors, 32 test genomes, 486,182 HO QC SNPs; AADR v54.1 HO)
+  --mode k4  : Regional West/South-Central Eurasia HGDP K=4 (90 anchors, 20 test genomes, 442,023 HO QC SNPs; AADR v54.1 HO)
+  --mode eas : Sub-regional East Asia 1000G CHB+JPT+CDX K=3 (120 anchors, 24 test genomes, 398,260 HO QC SNPs; AADR v66.2M restricted to HO sites)
 
-Uses exact O(K^3) Hungarian algorithm for 1-to-1 cluster alignment across pruning arms.
-Reads paths from config.env (HO_BFILE, PLINK2_BIN, LDPRIO_BIN, ADMIXTURE_BIN, WORKDIR, THREADS).
+Self-referenced evaluation: for each pruning arm (plink2, p2_all, ldprio) and replicate,
+reference allele frequencies (.P) are learned unsupervised on that arm's anchors and held
+fixed (-P) when projecting BOTH downsampled pseudo-haploid and full-coverage diploid test
+genomes onto that same .P matrix (zero plain-PLINK reference bias; exact O(K^3) Hungarian
+alignment used only to report anchor stability across arms).
+
+Reads paths from config.env (AADR_HO_BFILE, AADR2M_PREFIX for --mode eas, PLINK2_BIN,
+LDPRIO_BIN, ADMIXTURE_BIN, THIN_BIN, WORKDIR, THREADS).
 """
 import argparse
 import os
 import random
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from statistics import mean
 
-TIERS = [5000, 15000, 30000, 60000]
+TIERS = [5000, 10000, 20000, 40000]
 ARMS = ["plink2", "p2_all", "ldprio"]
 
 
-def run_q(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def run_q(cmd, cwd=None):
+    subprocess.run(cmd, check=True, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def pmerge(p2, b1, b2, out, threads, extra=None):
@@ -90,63 +99,149 @@ def load_raw_Q(fam_path, q_path):
 
 
 def count_called(bfile, anchor_ids):
+    """Fast zero-dependency count of called (non-missing) sites per downsampled test genome."""
     fam = [l.split()[1] for l in open(f"{bfile}.fam")]
-    n, m = len(fam), sum(1 for _ in open(f"{bfile}.bim"))
+    n = len(fam)
     bps = (n + 3) // 4
     bed = open(f"{bfile}.bed", "rb").read()
-    t_idx = [(i, iid.split("_c")[0]) for i, iid in enumerate(fam) if iid not in anchor_ids]
-    cnts = {base: 0 for _, base in t_idx}
-    for j in range(m):
-        off = 3 + j * bps
-        for i, base in t_idx:
-            if ((bed[off + (i // 4)] >> ((i % 4) * 2)) & 3) != 1:
-                cnts[base] += 1
+    luts = [bytes(1 if ((b >> (s * 2)) & 3) != 1 else 0 for b in range(256)) for s in range(4)]
+    cnts = {}
+    for i, iid in enumerate(fam):
+        if iid not in anchor_ids:
+            base = iid.split("_c")[0]
+            col = bed[3 + (i // 4)::bps]
+            cnts[base] = col.translate(luts[i % 4]).count(1)
     return cnts
+
+
+def extract_tgeno(aadr_prefix, keep_set, out_prefix):
+    """Stream selected samples directly from AADR TGENO (.geno/.snp/.ind) -> PLINK .bed/.bim/.fam."""
+    import numpy as np
+    sel = []
+    with open(f"{aadr_prefix}.ind") as f:
+        for idx, line in enumerate(f):
+            p = line.split()
+            if len(p) >= 3 and p[0] in keep_set:
+                sel.append((idx, p[0], p[1], p[2]))
+    n_sel = len(sel)
+    assert n_sel == len(keep_set), f"Matched {n_sel}/{len(keep_set)} samples in {aadr_prefix}.ind"
+
+    with open(f"{out_prefix}.fam", "w") as fout:
+        for _, iid, sex, pop in sel:
+            sc = "1" if sex == "M" else ("2" if sex == "F" else "0")
+            fout.write(f"{pop}\t{iid}\t0\t0\t{sc}\t-9\n")
+
+    n_snps = 0
+    with open(f"{aadr_prefix}.snp") as fin, open(f"{out_prefix}.bim", "w") as fout:
+        for line in fin:
+            p = line.split()
+            if len(p) < 6:
+                continue
+            fout.write(f"{p[1]}\t{p[0]}\t{p[2]}\t{p[3]}\t{p[4]}\t{p[5]}\n")
+            n_snps += 1
+
+    rlen = (n_snps + 3) // 4
+    raw = np.empty((n_sel, rlen), dtype=np.uint8)
+    with open(f"{aadr_prefix}.geno", "rb") as fg:
+        for k, (orig_idx, _, _, _) in enumerate(sel):
+            fg.seek(48 + orig_idx * rlen)
+            raw[k, :] = np.frombuffer(fg.read(rlen), dtype=np.uint8)
+
+    lut = np.array([3, 2, 0, 1], dtype=np.uint8)
+    bps = (n_sel + 3) // 4
+    pad = bps * 4 - n_sel
+    with open(f"{out_prefix}.bed", "wb") as fb:
+        fb.write(b"\x6c\x1b\x01")
+        for b0 in range(0, rlen, 100000):
+            b1 = min(rlen, b0 + 100000)
+            sub = raw[:, b0:b1]
+            unp = np.empty((n_sel, (b1 - b0) * 4), dtype=np.uint8)
+            unp[:, 0::4] = lut[(sub >> 6) & 3]
+            unp[:, 1::4] = lut[(sub >> 4) & 3]
+            unp[:, 2::4] = lut[(sub >> 2) & 3]
+            unp[:, 3::4] = lut[sub & 3]
+            unp = unp[:, :min(n_snps, b1 * 4) - b0 * 4]
+            t_mat = unp.T
+            if pad:
+                t_mat = np.pad(t_mat, ((0, 0), (0, pad)), constant_values=0)
+            fb.write((t_mat[:, 0::4] | (t_mat[:, 1::4] << 2) | (t_mat[:, 2::4] << 4) | (t_mat[:, 3::4] << 6)).tobytes())
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["k9", "k4"], required=True)
+    ap.add_argument("--mode", choices=["k9", "k4", "eas"], required=True)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
     sl = os.path.normpath(os.path.join(script_dir, "..", "sample_lists"))
-    thin_bin = os.path.normpath(os.path.join(script_dir, "..", "thin_tool", "target", "release", "thin"))
+    thin_bin = os.environ.get("THIN_BIN", os.path.normpath(os.path.join(script_dir, "..", "thin_tool", "target", "release", "thin")))
 
-    ho = os.environ["HO_BFILE"]
+    ho = os.environ.get("AADR_HO_BFILE", os.environ.get("HO_BFILE"))
+    assert ho, "Set AADR_HO_BFILE in config.env"
     p2 = os.environ["PLINK2_BIN"]
     ldprio = os.environ["LDPRIO_BIN"]
     admix = os.environ["ADMIXTURE_BIN"]
     threads = int(os.environ.get("THREADS", "8"))
 
     if args.mode == "k9":
-        K = 9
-        seed_base = 300
+        K, seed_base = 9, 300
         anc_tsv = os.path.join(sl, "anchors_k9_unsup.tsv")
         tst_tsv = os.path.join(sl, "test_k9_unsup.tsv")
-    else:
-        K = 4
-        seed_base = 200
+        out_name = "admixture_unsup_global_k9_40k_selfref.tsv"
+    elif args.mode == "k4":
+        K, seed_base = 4, 200
         anc_tsv = os.path.join(sl, "admixture_k4_anchors.tsv")
         tst_tsv = os.path.join(sl, "admixture_k4_test.tsv")
+        out_name = "admixture_unsup_reg_weur_40k_selfref.tsv"
+    else:
+        K, seed_base = 3, 500
+        anc_tsv = os.path.join(sl, "eas_k3_anchors.tsv")
+        tst_tsv = os.path.join(sl, "eas_k3_test.tsv")
+        out_name = "admixture_unsup_eas_k3_40k_selfref.tsv"
 
-    d = os.path.join(os.environ.get("WORKDIR", "/tmp/ldprio_paper_benchmarks"), f"07_admixture_unsup_{args.mode}")
+    d = os.path.join(os.environ.get("WORKDIR", "/tmp/ldprio_paper_benchmarks"), f"07_admixture_unsup_{args.mode}_40k")
     runs = os.path.join(d, "runs_unsup")
     os.makedirs(runs, exist_ok=True)
 
     anchors = [l.strip().split("\t") for l in list(open(anc_tsv))[1:]]
     tests = [l.strip().split("\t") for l in list(open(tst_tsv))[1:]]
     anchor_ids = {r[1] for r in anchors}
+    test_ids = {r[1] for r in tests}
     pop_map = {r[1]: r[2] for r in tests}
 
-    with open(f"{d}/anchors.keep", "w") as f:
-        for r in anchors: f.write(f"{r[0]}\t{r[1]}\n")
-    with open(f"{d}/test.keep", "w") as f:
-        for r in tests: f.write(f"{r[0]}\t{r[1]}\n")
-    with open(f"{d}/all.keep", "w") as f:
-        for r in anchors: f.write(f"{r[0]}\t{r[1]}\n")
-        for r in tests: f.write(f"{r[0]}\t{r[1]}\n")
+    # Build input genotypes: k9 and k4 use AADR v54.1 HO directly; eas ALWAYS builds
+    # from AADR v66.2M (TGENO) restricted to autosomal Human Origins SNP IDs from
+    # AADR_HO_BFILE.bim (since 1000G EAS samples in v54.1 HO miss ~27% of sites).
+    if args.mode == "eas":
+        m2 = os.environ.get("AADR2M_PREFIX")
+        assert m2, "Set AADR2M_PREFIX in config.env for --mode eas (v66.2M genotypes at HO sites)."
+        extract_tgeno(m2, anchor_ids | test_ids, f"{d}/raw_2m")
+        with open(f"{d}/raw_2m.fam") as fin, open(f"{d}/anchors.keep", "w") as fa, open(f"{d}/test.keep", "w") as ft, open(f"{d}/all.keep", "w") as fall:
+            for l in fin:
+                p = l.split()
+                if p[1] in anchor_ids:
+                    fa.write(f"{p[0]}\t{p[1]}\n")
+                    fall.write(f"{p[0]}\t{p[1]}\n")
+                elif p[1] in test_ids:
+                    ft.write(f"{p[0]}\t{p[1]}\n")
+                    fall.write(f"{p[0]}\t{p[1]}\n")
+        with open(f"{ho}.bim") as fin, open(f"{d}/ho_sites.snplist", "w") as fout:
+            for l in fin:
+                fout.write(l.split()[1] + "\n")
+        run_q([p2, "--bfile", f"{d}/raw_2m", "--keep", f"{d}/all.keep", "--autosome",
+               "--extract", f"{d}/ho_sites.snplist", "--make-bed", "--out", f"{d}/ho_sub", "--threads", str(threads)])
+    else:
+        with open(f"{ho}.fam") as fin, open(f"{d}/anchors.keep", "w") as fa, open(f"{d}/test.keep", "w") as ft, open(f"{d}/all.keep", "w") as fall:
+            for l in fin:
+                p = l.split()
+                if p[1] in anchor_ids:
+                    fa.write(f"{p[0]}\t{p[1]}\n")
+                    fall.write(f"{p[0]}\t{p[1]}\n")
+                elif p[1] in test_ids:
+                    ft.write(f"{p[0]}\t{p[1]}\n")
+                    fall.write(f"{p[0]}\t{p[1]}\n")
+        run_q([p2, "--bfile", ho, "--keep", f"{d}/all.keep", "--autosome", "--make-bed", "--out", f"{d}/ho_sub", "--threads", str(threads)])
 
     for r in range(4):
         with open(f"{d}/rep{r+1}_tiers.tsv", "w") as f:
@@ -154,9 +249,6 @@ def main():
             for row in tests:
                 fid, iid, pop, k = row[0], row[1], row[2], int(row[-1])
                 f.write(f"{fid}\t{iid}\t{pop}\t{TIERS[(k + r) % 4]}\n")
-
-    # 1. Extract, QC on anchors, build full diploid & pseudo-haploid baselines
-    run_q([p2, "--bfile", ho, "--keep", f"{d}/all.keep", "--autosome", "--make-bed", "--out", f"{d}/ho_sub", "--threads", str(threads)])
     run_q([p2, "--bfile", f"{d}/ho_sub", "--keep", f"{d}/anchors.keep", "--maf", "0.01", "--geno", "0.05",
            "--write-snplist", "--out", f"{d}/qc", "--threads", str(threads)])
     run_q([p2, "--bfile", f"{d}/ho_sub", "--keep", f"{d}/anchors.keep", "--extract", f"{d}/qc.snplist",
@@ -165,7 +257,8 @@ def main():
     run_q([p2, "--bfile", f"{d}/ho_sub", "--keep", f"{d}/test.keep", "--extract", f"{d}/qc.snplist",
            "--make-bed", "--out", f"{d}/test_full_dip_qc", "--threads", str(threads)])
 
-    with open(f"{d}/test_full_dip_qc.bed", "rb") as f: bed = bytearray(f.read())
+    with open(f"{d}/test_full_dip_qc.bed", "rb") as f:
+        bed = bytearray(f.read())
     fam = open(f"{d}/test_full_dip_qc.fam").readlines()
     bim = open(f"{d}/test_full_dip_qc.bim").read()
     n, m = len(fam), bim.count("\n")
@@ -192,7 +285,7 @@ def main():
 
     for r in range(1, 5):
         thin_p = f"{d}/thin_r{r}"
-        run_q([thin_bin, f"{d}/test_raw593k", thin_p, str(seed_base + r), "5000,15000,30000,60000", "1"])
+        run_q([thin_bin, f"{d}/test_raw593k", thin_p, str(seed_base + r), "5000,10000,20000,40000", "1"])
         keep_lines = []
         with open(f"{d}/rep{r}_tiers.tsv") as f:
             next(f)
@@ -216,52 +309,57 @@ def main():
             pmerge(p2, f"{d}/anchors_qc", test_qc, f"{d}/admix_{arm}_r{r}", threads, extra=["--extract", sp])
             if arm != "plink2":
                 run_q([p2, "--bfile", f"{d}/anchors_qc", "--extract", sp, "--make-bed", "--out", f"{d}/anc_{arm}_r{r}", "--threads", str(threads)])
+                run_q([p2, "--bfile", f"{d}/test_full_dip_qc", "--extract", sp, "--make-bed", "--out", f"{d}/dip_{arm}_r{r}", "--threads", str(threads)])
 
-    # 3. Unsupervised ADMIXTURE on anchors + -P projection on test genomes
-    def run_admix_unsup(bfile):
-        subprocess.run([admix, f"{bfile}.bed", str(K), f"-j{threads}", f"-s", str(args.seed)],
-                       cwd=runs, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # 3. Unsupervised ADMIXTURE on anchors + self-referenced -P projections
+    # For --mode eas, match the archived paper seeds (400 for reference, 400+r per replicate);
+    # for k9 and k4, use args.seed (default 42) throughout.
+    ref_seed = 400 if args.mode == "eas" else args.seed
+    rep_seed = (lambda r: 400 + r) if args.mode == "eas" else (lambda r: args.seed)
 
-    def run_admix_proj(bfile, p_src):
+    w_unsup = max(1, min(2, threads // 2))
+    t_unsup = max(1, threads // w_unsup)
+    unsup_jobs = [(f"{d}/anc_plink2", ref_seed)] + [
+        (f"{d}/anc_{arm}_r{r}", rep_seed(r)) for r in range(1, 5) for arm in ("p2_all", "ldprio")
+    ]
+    with ThreadPoolExecutor(max_workers=w_unsup) as ex:
+        list(ex.map(lambda job: run_q([admix, f"{job[0]}.bed", str(K), f"-j{t_unsup}", "-s", str(job[1])], cwd=runs), unsup_jobs))
+
+    p_base = os.path.join(runs, f"anc_plink2.{K}.P")
+    proj_jobs = [(f"{d}/dip_plink2", p_base, ref_seed), (f"{d}/ph_plink2", p_base, ref_seed)]
+    for r in range(1, 5):
+        proj_jobs.append((f"{d}/admix_plink2_r{r}", p_base, rep_seed(r)))
+        for arm in ("p2_all", "ldprio"):
+            p_arm = os.path.join(runs, f"anc_{arm}_r{r}.{K}.P")
+            proj_jobs.append((f"{d}/admix_{arm}_r{r}", p_arm, rep_seed(r)))
+            proj_jobs.append((f"{d}/dip_{arm}_r{r}", p_arm, args.seed))
+
+    def run_proj(job):
+        bfile, p_src, seed = job
         stem = os.path.basename(bfile)
         shutil.copyfile(p_src, os.path.join(runs, f"{stem}.{K}.P.in"))
-        subprocess.run([admix, "-P", f"{bfile}.bed", str(K), f"-j{threads}", f"-s", str(args.seed)],
-                       cwd=runs, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run_q([admix, "-P", f"{bfile}.bed", str(K), "-j2", "-s", str(seed)], cwd=runs)
 
-    run_admix_unsup(f"{d}/anc_plink2")
-    p_base = os.path.join(runs, f"anc_plink2.{K}.P")
-    run_admix_proj(f"{d}/dip_plink2", p_base)
-    run_admix_proj(f"{d}/ph_plink2", p_base)
+    with ThreadPoolExecutor(max_workers=max(1, threads // 2)) as ex:
+        list(ex.map(run_proj, proj_jobs))
 
-    for r in range(1, 5):
-        run_admix_proj(f"{d}/admix_plink2_r{r}", p_base)
-        for arm in ("p2_all", "ldprio"):
-            run_admix_unsup(f"{d}/anc_{arm}_r{r}")
-            run_admix_proj(f"{d}/admix_{arm}_r{r}", os.path.join(runs, f"anc_{arm}_r{r}.{K}.P"))
-
-    # 4. Exact Hungarian cluster alignment + per-genome TVD table
+    # 4. Anchor stability check (Hungarian) + self-referenced per-genome TVD table
     q_anc_base = load_raw_Q(f"{d}/anc_plink2.fam", os.path.join(runs, f"anc_plink2.{K}.Q"))
 
-    def align(q_arm):
+    def anchor_shift(q_arm):
         ids = sorted(q_anc_base)
         C = [[sum(abs(q_anc_base[i][cb] - q_arm[i][ca]) for i in ids) for ca in range(K)] for cb in range(K)]
-        perm, cost = hungarian_min(C)
-        return perm, (0.5 * cost / len(ids)) * 100
+        _, cost = hungarian_min(C)
+        return (0.5 * cost / len(ids)) * 100
 
-    def load_test_Q(fam_path, q_path, perm):
-        return {i.split("_c")[0]: [v[c] for c in perm] for i, v in load_raw_Q(fam_path, q_path).items() if i not in anchor_ids}
+    q_full_pl = load_raw_Q(f"{d}/dip_plink2.fam", os.path.join(runs, f"dip_plink2.{K}.Q"))
+    q_ph_pl = load_raw_Q(f"{d}/ph_plink2.fam", os.path.join(runs, f"ph_plink2.{K}.Q"))
+    print(f"Unthinned pseudo-haploid floor: {mean(tvd(q_ph_pl[i], q_full_pl[i]) for i in q_full_pl)*100:.2f}%")
 
-    id_perm = list(range(K))
-    q_full = load_test_Q(f"{d}/dip_plink2.fam", os.path.join(runs, f"dip_plink2.{K}.Q"), id_perm)
-    q_ph = load_test_Q(f"{d}/ph_plink2.fam", os.path.join(runs, f"ph_plink2.{K}.Q"), id_perm)
-    print(f"Unthinned pseudo-haploid floor: {mean(tvd(q_ph[i], q_full[i]) for i in q_full)*100:.2f}%")
-
-    out_tsv = os.path.join(d, f"admixture_unsup_{args.mode}.tsv")
+    shifts = []
+    out_tsv = os.path.join(d, out_name)
     with open(out_tsv, "w") as fout:
-        if args.mode == "k9":
-            fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\tmax_err\n")
-        else:
-            fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\n")
+        fout.write("rep\tarm\ttier\tiid\tpop\tkept_snps\ttvd\n")
         for r in range(1, 5):
             tier_map = {}
             with open(f"{d}/rep{r}_tiers.tsv") as f:
@@ -271,19 +369,17 @@ def main():
                     tier_map[iid] = int(tgt)
             for arm in ARMS:
                 if arm == "plink2":
-                    perm, shift = id_perm, 0.0
+                    q_ref = q_full_pl
                 else:
                     q_a = load_raw_Q(f"{d}/anc_{arm}_r{r}.fam", os.path.join(runs, f"anc_{arm}_r{r}.{K}.Q"))
-                    perm, shift = align(q_a)
-                q_t = load_test_Q(f"{d}/admix_{arm}_r{r}.fam", os.path.join(runs, f"admix_{arm}_r{r}.{K}.Q"), perm)
+                    shifts.append(anchor_shift(q_a))
+                    q_ref = load_raw_Q(f"{d}/dip_{arm}_r{r}.fam", os.path.join(runs, f"dip_{arm}_r{r}.{K}.Q"))
+                q_all = load_raw_Q(f"{d}/admix_{arm}_r{r}.fam", os.path.join(runs, f"admix_{arm}_r{r}.{K}.Q"))
+                q_t = {i.split("_c")[0]: v for i, v in q_all.items() if i not in anchor_ids}
                 cnts = count_called(f"{d}/admix_{arm}_r{r}", anchor_ids)
                 for iid in sorted(q_t):
-                    t_val = tvd(q_t[iid], q_full[iid])
-                    if args.mode == "k9":
-                        me = max(abs(x - y) for x, y in zip(q_t[iid], q_full[iid]))
-                        fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{t_val:.6f}\t{me:.6f}\n")
-                    else:
-                        fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{t_val:.6f}\n")
+                    fout.write(f"{r}\t{arm}\t{tier_map[iid]}\t{iid}\t{pop_map[iid]}\t{cnts[iid]}\t{tvd(q_t[iid], q_ref[iid]):.6f}\n")
+    print(f"Mean anchor shift across arms: {mean(shifts):.2f}% TVD (max {max(shifts):.2f}%)")
     print(f"Wrote {out_tsv}")
 
 
