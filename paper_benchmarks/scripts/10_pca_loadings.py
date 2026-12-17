@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Supplementary Figures S3-S5: Genome-wide PC1-PC4 SNP-loading Manhattan plots
+"""Supplementary Figures S3-S4: Genome-wide PC1-PC4 SNP-loading Manhattan plots
 before and after LD pruning on Human Origins (~593k) and AADR 2.14M panels.
 
 Reproduces:
-  --panel nweur    : Supplementary Figure S3 (215 unrelated NW European .DG genomes:
-                     CEU, GBR, French, Orcadian; --king-cutoff 0.0442)
-  --panel eas374   : Supplementary Figure S4 (374 unrelated East Asian .DG genomes:
+  --panel global   : Supplementary Figure S3A (172 Global HGDP anchors)
+  --panel regional : Supplementary Figure S3B (90 Regional W/SC Eurasia HGDP anchors)
+  --panel eas120   : Supplementary Figure S3C (120 Sub-regional East Asia anchors)
+  --panel nweur    : Supplementary Figure S4A (215 unrelated NW European .DG genomes:
+                     CEU, GBR, French, Orcadian; --king-cutoff 0.0442, excluding HGDP00521.DG)
+  --panel eas374   : Supplementary Figure S4B (374 unrelated East Asian .DG genomes:
                      CHB, CHS, CDX, KHV; --king-cutoff 0.0442)
-  --panel global   : Supplementary Figure S5A (172 Global HGDP anchors)
-  --panel regional : Supplementary Figure S5B (90 Regional W/SC Eurasia HGDP anchors)
-  --panel eas120   : Supplementary Figure S5C (120 Sub-regional East Asia anchors)
-  --panel all      : Runs all five panels and stacks S5A-C into figs6_loadings_anchors.png
+  --panel all      : Runs all five panels, stacks S3A-C into figs6_loadings_anchors.png,
+                     and stacks S4A-B into figs4_loadings_nweur_eas.png
 
 Reads AADR2M_PREFIX as EIGENSTRAT/TGENO (.geno/.snp/.ind) via extract_tgeno (matching
 config.env and scripts 07-08) and extracts HO-site SNP IDs from AADR_HO_BFILE.bim.
@@ -311,6 +312,28 @@ def stack_anchors(fig_dir):
     print(f"Wrote combined {out}", flush=True)
 
 
+def stack_nweur_eas(fig_dir):
+    """Stack S4A (NW Europe) and S4B (East Asia) vertically with A/B panel labels."""
+    from PIL import Image, ImageDraw, ImageFont
+    imA = Image.open(os.path.join(fig_dir, "figs3_loadings_nweur.png"))
+    imB = Image.open(os.path.join(fig_dir, "figs4_loadings_eas374.png"))
+    w = max(imA.width, imB.width)
+    pad = 60
+    canvas = Image.new("RGB", (w, imA.height + imB.height + pad), (255, 255, 255))
+    canvas.paste(imA, (0, 0))
+    canvas.paste(imB, (0, imA.height + pad))
+    draw = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 88)
+    except Exception:
+        font = ImageFont.load_default()
+    draw.text((28, 12), "A", fill=(17, 17, 17), font=font)
+    draw.text((28, imA.height + pad + 12), "B", fill=(17, 17, 17), font=font)
+    out = os.path.join(fig_dir, "figs4_loadings_nweur_eas.png")
+    canvas.save(out, dpi=(300, 300))
+    print(f"Wrote combined {out}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--panel", choices=["nweur", "eas374", "global", "regional", "eas120", "all"], default="all")
@@ -331,6 +354,7 @@ def main():
         run_panel(p, ho_bfile, m2_prefix, p2, smartpca, sl_dir, work_root, fig_dir, threads)
     if args.panel == "all":
         stack_anchors(fig_dir)
+        stack_nweur_eas(fig_dir)
 
 
 if __name__ == "__main__":

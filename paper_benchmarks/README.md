@@ -1,6 +1,6 @@
 # Paper Benchmarks & Reproducibility
 
-This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S9, Supplementary Figures S1–S5, and Figures 1–2 in the `ldprio` manuscript.
+This directory contains the sample lists, scripts, downsampling utility, summary data, and R plotting scripts required to reproduce all benchmarks, Supplementary Tables S1–S9, Supplementary Figures S1–S4, and Figures 1–2 in the `ldprio` manuscript.
 
 ## Datasets
 
@@ -64,7 +64,7 @@ python3 paper_benchmarks/scripts/08_smartpca_validation.py --merge-scatter paper
 # Exact paired Wilcoxon + Holm-adjusted statistics across all downstream ADMIXTURE & smartpca tables
 Rscript paper_benchmarks/scripts/09_downstream_stats.R
 
-# Genome-wide PC1-PC4 SNP-loading Manhattan plots (Supplementary Figures S3-S5)
+# Genome-wide PC1-PC4 SNP-loading Manhattan plots (Supplementary Figures S3-S4)
 python3 paper_benchmarks/scripts/10_pca_loadings.py --panel all
 
 # Runtime and peak memory (6 Natufians and all 1,340 low-coverage samples, 1 & 8 threads)

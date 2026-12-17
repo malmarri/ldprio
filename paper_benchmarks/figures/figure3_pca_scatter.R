@@ -121,4 +121,3 @@ render_tier <- function(tier_val, out_png) {
 render_tier(5000,  file.path(script_dir, "figure3_pca_scatter_5k.png"))
 render_tier(10000, file.path(script_dir, "figure3_pca_scatter_10k.png"))
 render_tier(20000, file.path(script_dir, "figure3_pca_scatter_20k.png"))
-render_tier(40000, file.path(script_dir, "figure3_pca_scatter_40k.png"))
