@@ -1,0 +1,11 @@
+# Changelog
+
+## v2.6.0
+- Added `--ld-scan`: fast (~1.5–3 s), thread-deterministic diagnostic mode (requires `>= 2` polymorphic autosomes; `--scan-max-kb` in `3500–50000`) estimating empirical inter-chromosomal background LD (`lambda`, `p0(t)` from 1M trans pairs), 3–5 Mb cis baseline, cumulative-tail physical window recommendation (`d*` at `<= 0.01` significant excess edges/SNP, Poisson `p < 0.01`; reports explicit non-convergence with remaining tail if not reached within 2 Mb; tagged `[UNRELIABLE]` when `lambda > 1.5`), background-calibrated chance-edge warnings, and tiered long-range LD regions scanned from a fixed 1 Mb start (`.ldscan.regions.bed` for strong regions, `.ldscan.moderate.bed` with `tier` column always written for review; `--exclude-bed` included in the recommended command when strong regions are written; regions tagged `[PROVISIONAL]` when `lambda > 1.5`, and withheld from `.ldscan.regions.bed` into `.ldscan.moderate.bed` when slow >1 Mb cis decay is detected).
+- Added `--annotate-build hg19|hg38` (opt-in) to label known human long-range LD loci (`MHC`, `8p23.1_inv`, `17q21.31_inv`, `LCT`) and pericentromeric regions (`chrN_pericentromeric`).
+- Added `--exclude-bed <path>`: excludes 0-based half-open BED intervals before QC and LD pruning using `O(M log R)` merged-interval binary search (skips non-autosomal, unplaced/alt contigs, header lines, and zero-length intervals with a warning; logs per-region counts).
+- Added `--residual-ld` (opt-in): reports observed residual pairs with `r^2 >= threshold` within 1 Mb (`<= 300 kb` and `300 kb–1 Mb`) after pruning alongside reference trans `lambda`.
+- Existing pruning output is byte-for-byte identical to v2.5.1.
+
+## v2.5.1
+- Native Rust coverage-aware LD pruning with `--window`, `--window-kb`, `--maf`, `--geno`, `--excess-het`, `--weighting`, `--transv`, `--autosome-num`, `--make-bed`, and self-contained HTML `--report`.

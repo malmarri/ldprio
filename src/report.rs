@@ -28,6 +28,8 @@ pub struct ReportData {
     pub converged: bool,
     pub samples: Vec<(String, usize, usize)>, // (label, avail, kept)
     pub tv_share: Option<(usize, usize)>,
+    pub bed_excluded: Option<String>,
+    pub residual_ld: Option<String>,
     pub messages: Vec<String>,
 }
 
@@ -342,6 +344,12 @@ pub fn write_report(path: &str, r: &ReportData) -> Result<(), String> {
     }
     if let Some((n_tv, n_fin)) = r.tv_share {
         settings.push(("Transversions in output", pct(n_tv, n_fin)));
+    }
+    if let Some(ref bed_desc) = r.bed_excluded {
+        settings.push(("Excluded BED regions", esc(bed_desc)));
+    }
+    if let Some(ref res_desc) = r.residual_ld {
+        settings.push(("Residual LD (<= 1 Mb)", esc(res_desc)));
     }
     settings.push((
         "Run time",

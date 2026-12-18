@@ -83,8 +83,14 @@ Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,15
 | --- | --- | --- |
 | `--bfile` | required | Input PLINK 1 prefix (`.bed/.bim/.fam`) |
 | `--out` | required | Output prefix |
-| `--priority-samples` | required | Samples whose covered SNPs to favour |
+| `--priority-samples` | required* | Samples whose covered SNPs to favour (*optional under `--ld-scan`) |
 | `--ld-samples` | required | High-quality diploid samples for LD & QC (≥30 recommended) |
+| `--ld-scan` | off | Diagnostic mode (requires ≥2 polymorphic autosomes): empirical background (`lambda`, `p0`), 3–5 Mb cis baseline, cumulative-tail `d*` (reports non-convergence if not reached within 2 Mb; `[UNRELIABLE]` if `lambda > 1.5`), and fixed ≥1 Mb long-range LD BEDs (`.ldscan.regions.bed` + `.ldscan.moderate.bed` with `tier`; recommends `--exclude-bed` when regions are flagged; `[PROVISIONAL]` if structured, withheld on slow >1 Mb decay; no pruning) |
+| `--scan-max-kb` | `5000` | Maximum physical distance (kb, `3500–50000`) for `--ld-scan` long-range search and 3–5 Mb cis baseline |
+| `--scan-anchors` | `20000` | Random anchor SNPs for the `--ld-scan` decay curve |
+| `--annotate-build` | off | Optional human build (`hg19` or `hg38`) to label known long-range & pericentromeric regions |
+| `--exclude-bed` | off | Exclude 0-based half-open BED regions before QC and LD pruning (`O(M log R)` merged-interval search; skips non-autosomal/unplaced/zero-length lines) |
+| `--residual-ld` | off | After pruning, count residual pairs with r² ≥ threshold within 1 Mb alongside reference trans `lambda` |
 | `--window` | `200` | Window size in variants |
 | `--window-kb` | off | Window as physical distance in kb (replaces `--window`) |
 | `--r2` | `0.4` | r² threshold |

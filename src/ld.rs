@@ -11,11 +11,12 @@ pub struct LdMatrix {
 }
 
 impl LdMatrix {
-    /// Exact unphased genotype Pearson r^2 >= threshold over jointly non-missing LD samples.
+    /// Raw numerator, variances, and jointly called sample count for unphased genotype Pearson r^2.
+    /// Returns `None` if either variant is constant or zero-variance on jointly called samples.
     #[inline]
-    pub fn pair_r2_ge(&self, a: usize, b: usize, r2_thresh: f64) -> bool {
+    fn pair_stats(&self, a: usize, b: usize) -> Option<(f64, f64, f64, u64)> {
         if self.is_constant[a] || self.is_constant[b] {
-            return false;
+            return None;
         }
         let nw = self.n_words;
         let oa = a * nw;
@@ -62,7 +63,7 @@ impl LdMatrix {
         }
 
         if n == 0 {
-            return false;
+            return None;
         }
         let nf = n as f64;
         let sx = (s_ha + 2 * s_ta) as f64;
@@ -74,11 +75,114 @@ impl LdMatrix {
         let var_x = nf * sx2 - sx * sx;
         let var_y = nf * sy2 - sy * sy;
         if var_x <= 0.0 || var_y <= 0.0 {
-            return false;
+            return None;
         }
         let num = nf * sxy - sx * sy;
+        Some((num, var_x, var_y, n))
+    }
+
+    /// Exact unphased genotype Pearson r^2 and jointly called sample count `n`.
+    /// Returns `None` if either variant is constant or zero-variance on jointly called samples.
+    #[inline]
+    pub fn pair_r2(&self, a: usize, b: usize) -> Option<(f64, u64)> {
+        let (num, var_x, var_y, n) = self.pair_stats(a, b)?;
+        let r2 = ((num * num) / (var_x * var_y)).clamp(0.0, 1.0);
+        Some((r2, n))
+    }
+
+    /// Exact unphased genotype Pearson r^2 >= threshold over jointly non-missing LD samples.
+    #[inline]
+    pub fn pair_r2_ge(&self, a: usize, b: usize, r2_thresh: f64) -> bool {
+        let Some((num, var_x, var_y, _)) = self.pair_stats(a, b) else {
+            return false;
+        };
         num * num >= r2_thresh * var_x * var_y
     }
+}
+
+/// Summary of residual LD pairs with r^2 >= threshold within a physical distance on a pruned panel.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ResidualLdCounts {
+    pub pairs_tested: u64,
+    pub total_hits: u64,
+    pub hits_le_300kb: u64,
+    pub hits_gt_300kb: u64,
+}
+
+/// Count SNP pairs in `kept` with r^2 >= `r2_thresh` within `max_bp` on the same chromosome.
+pub fn count_residual_ld_within_bp(
+    ld: &LdMatrix,
+    kept: &[usize],
+    variants: &[Variant],
+    max_bp: u64,
+    r2_thresh: f64,
+) -> ResidualLdCounts {
+    if kept.len() < 2 || max_bp == 0 {
+        return ResidualLdCounts::default();
+    }
+    let n_chrom = 1 + kept.iter().map(|&k| variants[k].chrom as usize).max().unwrap_or(0);
+    let mut by_chrom: Vec<Vec<usize>> = vec![Vec::new(); n_chrom];
+    for &k in kept {
+        by_chrom[variants[k].chrom as usize].push(k);
+    }
+    for chr_list in &mut by_chrom {
+        chr_list.sort_by_key(|&k| variants[k].pos);
+    }
+
+    const CHUNK: usize = 256;
+    let mut tasks: Vec<(usize, usize, usize)> = Vec::new();
+    for (c, chr_list) in by_chrom.iter().enumerate() {
+        let len = chr_list.len();
+        if len < 2 {
+            continue;
+        }
+        let mut start = 0;
+        while start + 1 < len {
+            let end = (start + CHUNK).min(len - 1);
+            tasks.push((c, start, end));
+            start = end;
+        }
+    }
+
+    tasks
+        .par_iter()
+        .map(|&(c, start, end)| {
+            let chr_list = &by_chrom[c];
+            let mut out = ResidualLdCounts::default();
+            for i in start..end {
+                let snp_u = chr_list[i];
+                if ld.is_constant[snp_u] {
+                    continue;
+                }
+                let pos_u = variants[snp_u].pos;
+                for &snp_v in &chr_list[(i + 1)..] {
+                    let dist = variants[snp_v].pos.saturating_sub(pos_u);
+                    if dist > max_bp {
+                        break;
+                    }
+                    if ld.is_constant[snp_v] {
+                        continue;
+                    }
+                    out.pairs_tested += 1;
+                    if ld.pair_r2_ge(snp_u, snp_v, r2_thresh) {
+                        out.total_hits += 1;
+                        if dist <= 300_000 {
+                            out.hits_le_300kb += 1;
+                        } else {
+                            out.hits_gt_300kb += 1;
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .reduce(ResidualLdCounts::default, |mut a, b| {
+            a.pairs_tested += b.pairs_tested;
+            a.total_hits += b.total_hits;
+            a.hits_le_300kb += b.hits_le_300kb;
+            a.hits_gt_300kb += b.hits_gt_300kb;
+            a
+        })
 }
 
 /// LD window: a count of variants (counted within `surviving`, PLINK-style) or a

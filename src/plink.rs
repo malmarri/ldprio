@@ -276,6 +276,211 @@ impl Bim {
         }
         Ok(Self { n_input, variants })
     }
+
+    /// Exclude variants falling inside any 0-based half-open BED interval (`start < pos <= end`).
+    /// Uses merged disjoint intervals + binary search (`O(M log R)`) so large masks stay fast.
+    /// Returns `(total_excluded, per_region_counts)` (per-region counts populated when `regions.len() <= 200`).
+    pub fn exclude_bed_regions(&mut self, regions: &[BedRegion]) -> (usize, Vec<usize>) {
+        if regions.is_empty() {
+            return (0, Vec::new());
+        }
+        let max_chr = regions.iter().map(|r| r.chrom as usize).max().unwrap_or(0);
+        let mut raw_by_chr: Vec<Vec<(u64, u64)>> = vec![Vec::new(); max_chr + 1];
+        for r in regions {
+            raw_by_chr[r.chrom as usize].push((r.start, r.end));
+        }
+        // Merge overlapping/adjacent intervals per chromosome for O(log R) binary search
+        let mut merged: Vec<Vec<(u64, u64)>> = vec![Vec::new(); max_chr + 1];
+        for (c, mut list) in raw_by_chr.into_iter().enumerate() {
+            if list.is_empty() {
+                continue;
+            }
+            list.sort_unstable();
+            let mut m: Vec<(u64, u64)> = Vec::with_capacity(list.len());
+            for (s, e) in list {
+                if let Some(last) = m.last_mut() {
+                    if s <= last.1 {
+                        if e > last.1 {
+                            last.1 = e;
+                        }
+                        continue;
+                    }
+                }
+                m.push((s, e));
+            }
+            merged[c] = m;
+        }
+
+        let track_per_region = regions.len() <= 200;
+        let orig_by_chr: Vec<Vec<(usize, u64, u64)>> = if track_per_region {
+            let mut v = vec![Vec::new(); max_chr + 1];
+            for (ri, r) in regions.iter().enumerate() {
+                v[r.chrom as usize].push((ri, r.start, r.end));
+            }
+            for list in &mut v {
+                list.sort_by_key(|&(_, s, e)| (s, e));
+            }
+            v
+        } else {
+            Vec::new()
+        };
+
+        let mut per_region = if track_per_region {
+            vec![0usize; regions.len()]
+        } else {
+            Vec::new()
+        };
+        let mut excluded_total = 0usize;
+        self.variants.retain(|v| {
+            let c = v.chrom as usize;
+            if c >= merged.len() || merged[c].is_empty() || v.pos == 0 {
+                return true;
+            }
+            let m = &merged[c];
+            // First interval with start >= v.pos; candidate covering interval is at idx - 1
+            let idx = m.partition_point(|&(s, _)| s < v.pos);
+            if idx == 0 || v.pos > m[idx - 1].1 {
+                return true;
+            }
+            excluded_total += 1;
+            if track_per_region {
+                for &(ri, start, end) in &orig_by_chr[c] {
+                    if start >= v.pos {
+                        break;
+                    }
+                    if v.pos <= end {
+                        per_region[ri] += 1;
+                    }
+                }
+            }
+            false
+        });
+        (excluded_total, per_region)
+    }
+}
+
+/// A genomic interval from a standard 0-based half-open BED file `[start, end)`.
+/// A 1-based .bim position `pos` falls inside iff `start < pos <= end`.
+#[derive(Debug, Clone)]
+pub struct BedRegion {
+    pub chrom: u8,
+    pub start: u64,
+    pub end: u64,
+    pub name: String,
+}
+
+fn is_known_non_autosome(chrom: &str) -> bool {
+    let lower = chrom.to_ascii_lowercase();
+    let stripped = lower.strip_prefix("chr").unwrap_or(&lower);
+    matches!(
+        stripped,
+        "x" | "y" | "xy" | "m" | "mt" | "23" | "24" | "25" | "26" | "hs37d5" | "ebv"
+    ) || stripped.starts_with("un_")
+        || stripped.starts_with("gl0")
+        || stripped.starts_with("ki2")
+        || stripped.ends_with("_random")
+        || stripped.ends_with("_alt")
+        || stripped.ends_with("_fix")
+}
+
+/// Read genomic intervals from a BED file (3+ whitespace-separated columns).
+/// Skips blank lines, comment/track/browser/header lines, zero-length intervals (`start == end`),
+/// and known non-autosomal/unplaced contigs (X, Y, XY, MT, M, chrUn_*, *_random, hs37d5).
+/// Returns `(regions, n_skipped)`. Errors on unresolvable chromosome names or `start > end`.
+pub fn read_bed_regions(path: &Path, n_autosomes: u8) -> Result<(Vec<BedRegion>, usize), String> {
+    if !path.exists() {
+        return Err(format!(
+            "ERROR: --exclude-bed file not found: {}",
+            path.display()
+        ));
+    }
+    let file = File::open(path)
+        .map_err(|e| format!("ERROR: failed to open {}: {}", path.display(), e))?;
+    let reader = BufReader::new(file);
+    let mut regions = Vec::new();
+    let mut skipped = 0usize;
+    for (line_no, line) in reader.lines().enumerate() {
+        let line = line.map_err(|e| format!("ERROR: reading {}: {}", path.display(), e))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.starts_with("track")
+            || trimmed.starts_with("browser")
+        {
+            continue;
+        }
+        let fields: Vec<&str> = trimmed.split_whitespace().collect();
+        if fields.len() < 3 {
+            return Err(format!(
+                "ERROR: malformed BED line {} in {} (expected at least 3 columns, got {})",
+                line_no + 1,
+                path.display(),
+                fields.len()
+            ));
+        }
+        // Skip common unprefixed BED header line (e.g. "chrom start end ...")
+        if line_no == 0
+            && fields[0].eq_ignore_ascii_case("chrom")
+            && fields[1].eq_ignore_ascii_case("start")
+        {
+            continue;
+        }
+        let Some(chrom) = parse_autosome(fields[0], n_autosomes) else {
+            if is_known_non_autosome(fields[0]) {
+                skipped += 1;
+                continue;
+            }
+            return Err(format!(
+                "ERROR: unresolvable chromosome '{}' at line {} in {} (expected 1-{} or chr1-chr{})",
+                fields[0],
+                line_no + 1,
+                path.display(),
+                n_autosomes,
+                n_autosomes
+            ));
+        };
+        let start: u64 = fields[1].parse().map_err(|_| {
+            format!(
+                "ERROR: invalid BED start '{}' at line {} in {}",
+                fields[1],
+                line_no + 1,
+                path.display()
+            )
+        })?;
+        let end: u64 = fields[2].parse().map_err(|_| {
+            format!(
+                "ERROR: invalid BED end '{}' at line {} in {}",
+                fields[2],
+                line_no + 1,
+                path.display()
+            )
+        })?;
+        if start == end {
+            skipped += 1;
+            continue;
+        }
+        if start > end {
+            return Err(format!(
+                "ERROR: BED start ({}) > end ({}) at line {} in {}",
+                start,
+                end,
+                line_no + 1,
+                path.display()
+            ));
+        }
+        let name = if fields.len() >= 4 {
+            fields[3].to_string()
+        } else {
+            format!("region_{}", regions.len() + 1)
+        };
+        regions.push(BedRegion {
+            chrom,
+            start,
+            end,
+            name,
+        });
+    }
+    Ok((regions, skipped))
 }
 
 /// Normalized excess heterozygosity (`-F_IS = (H_obs - H_exp) / H_exp`).

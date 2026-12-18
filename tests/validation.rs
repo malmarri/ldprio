@@ -23,6 +23,9 @@ impl Rng {
     fn next_f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)
     }
+    fn gen_range(&mut self, n: usize) -> usize {
+        (self.next_u64() as usize) % n
+    }
 }
 
 /// Write a PLINK 1 SNP-major fileset from a `(n_snps x n_samples)` matrix of codes:
@@ -1247,6 +1250,545 @@ fn test_autosome_num_duplicate_fam_ids_and_qc_report_wording() {
     let res = run(&bad_bim, &[], &dir.join("bad_bim_out"));
     assert!(!res.status.success());
     assert!(String::from_utf8_lossy(&res.stderr).contains("malformed .bim line"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_exclude_bed_boundaries_and_residual_ld_flag() {
+    use ldprio::plink::read_bed_regions;
+
+    let dir = temp_dir("exclude_bed");
+    let n_ld = 40usize;
+    let mut fam_owned = Vec::new();
+    for i in 0..n_ld {
+        fam_owned.push(("LD".to_string(), format!("M{}", i)));
+    }
+    fam_owned.push(("ANC".to_string(), "A0".to_string()));
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    // Exact 0-based half-open BED boundary test: BED [1000, 2000) excludes 1001..=2000, keeps 1000 and 2001!
+    let mut rng = Rng::new(2026);
+    let bim_rows = [
+        ("6", "s_at_start", 1000usize, "A", "C"),  // pos == start -> KEPT
+        ("6", "s_start_p1", 1001usize, "A", "G"),  // start < pos <= end -> EXCLUDED
+        ("6", "s_mid", 1500usize, "C", "T"),       // EXCLUDED
+        ("6", "s_at_end", 2000usize, "G", "T"),    // pos == end -> EXCLUDED
+        ("6", "s_end_p1", 2001usize, "A", "T"),    // pos > end -> KEPT
+        ("8", "s_chr8_in", 5000usize, "A", "C"),   // chr8 [4000, 6000) -> EXCLUDED
+        ("8", "s_chr8_out", 7000usize, "G", "C"),  // KEPT
+    ];
+    let mut geno = Vec::new();
+    for _ in 0..bim_rows.len() {
+        let mut row = Vec::with_capacity(n_ld + 1);
+        for _ in 0..n_ld {
+            row.push([0u8, 2, 3][rng.gen_range(3)]);
+        }
+        row.push(0);
+        geno.push(row);
+    }
+
+    let prefix = dir.join("bed_panel");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+    let prio_list = dir.join("prio.txt");
+    fs::write(&prio_list, "A0\n").unwrap();
+
+    // BED accepts both "6" and "chr8", skips chrX/chrM with warning, plus comments
+    let bed_path = dir.join("regions.bed");
+    fs::write(
+        &bed_path,
+        "#chrom\tstart\tend\tname\n6\t1000\t2000\tboundary_test\nchr8\t4000\t6000\tchr_prefix_test\nchrX\t100\t500\tx_skip\nMT\t1\t100\tmt_skip\n",
+    )
+    .unwrap();
+
+    let out_prefix = dir.join("bed_out");
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--priority-samples", prio_list.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--exclude-bed", bed_path.to_str().unwrap(),
+            "--residual-ld",
+            "--report",
+            "--out", out_prefix.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(res.status.success(), "exclude-bed run failed:\n{}", stderr);
+    assert!(stderr.contains("4 SNPs excluded across 2 region(s)"), "{}", stderr);
+    assert!(stderr.contains("skipped 2 non-autosomal/unplaced/zero-length region line(s)"), "{}", stderr);
+    assert!(stderr.contains("residual LD (<= 1 Mb):"), "{}", stderr);
+
+    let kept: Vec<String> = fs::read_to_string(out_prefix.with_extension("snplist"))
+        .unwrap()
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(kept, vec!["s_at_start", "s_end_p1", "s_chr8_out"]);
+
+    let html = fs::read_to_string(format!("{}.report.html", out_prefix.display())).unwrap();
+    assert!(html.contains("Excluded BED regions"));
+    assert!(html.contains("Residual LD"));
+
+    // Unresolvable chromosome name must error
+    let bad_bed = dir.join("bad.bed");
+    fs::write(&bad_bed, "chrUnicorn\t100\t200\n").unwrap();
+    assert!(read_bed_regions(&bad_bed, 22).is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_decay_long_range_and_build_labels() {
+    let dir = temp_dir("ld_scan_planted");
+    let mut rng = Rng::new(4242);
+    let n_ld = 120usize;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    // Build 3 chromosomes (chr1, chr2, chr6):
+    // - chr1 & chr2: independent SNPs every 50 kb across 6 Mb (no long-range LD)
+    // - chr6: 25 Mb..35 Mb every 50 kb, with a planted 2 Mb long-range LD block at 27.0-29.0 Mb
+    //   (all SNPs in 27.0-29.0 Mb share a single common haplotype) plus ONE isolated noisy copy at 33.5 Mb
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+
+    let rand_snp = |rng: &mut Rng| -> Vec<u8> {
+        (0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect()
+    };
+
+    for &chr in &["1", "2"] {
+        for k in 0..120usize {
+            let pos = (k + 1) * 50_000;
+            bim_owned.push((chr.to_string(), format!("c{}_{}", chr, k), pos, "A".to_string(), "C".to_string()));
+            geno.push(rand_snp(&mut rng));
+        }
+    }
+
+    let planted_hap = rand_snp(&mut rng);
+    for k in 0..200usize {
+        let pos = 25_000_000 + k * 50_000;
+        bim_owned.push(("6".to_string(), format!("c6_{}", k), pos, "A".to_string(), "G".to_string()));
+        if (27_000_000..=29_000_000).contains(&pos) {
+            geno.push(planted_hap.clone());
+        } else if pos == 33_500_000 {
+            // Single isolated noisy hit 4.5 Mb away: must NOT widen the flagged region to 33.5 Mb!
+            geno.push(planted_hap.clone());
+        } else {
+            geno.push(rand_snp(&mut rng));
+        }
+    }
+
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("scan_panel");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    // 1. Default --ld-scan (generic region_1 label, no --priority-samples required)
+    let out_def = dir.join("scan_def");
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--scan-max-kb", "5000",
+            "--out", out_def.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(res.status.success(), "--ld-scan failed:\n{}", stderr);
+
+    let bed = fs::read_to_string(format!("{}.ldscan.regions.bed", out_def.display())).unwrap();
+    let data_lines: Vec<&str> = bed.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
+    assert_eq!(data_lines.len(), 1, "expected exactly 1 flagged region on chr6, got:\n{}", bed);
+    let cols: Vec<&str> = data_lines[0].split('\t').collect();
+    assert_eq!(cols[0], "6");
+    let start: u64 = cols[1].parse().unwrap();
+    let end: u64 = cols[2].parse().unwrap();
+    assert!(start <= 27_000_000 && end >= 29_000_000, "region must cover planted block: {}..{}", start, end);
+    assert!(end <= 30_000_000, "single noisy hit at 33.5 Mb must not widen region (end={})", end);
+    assert_eq!(cols[3], "region_1", "default label must be generic region_1");
+
+    // 2. With --annotate-build hg19, chr6:27-29 Mb is labelled MHC
+    let out_hg19 = dir.join("scan_hg19");
+    let res2 = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--annotate-build", "hg19",
+            "--out", out_hg19.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(res2.status.success());
+    let bed_hg19 = fs::read_to_string(format!("{}.ldscan.regions.bed", out_hg19.display())).unwrap();
+    assert!(bed_hg19.contains("\tMHC\t"), "expected MHC label with --annotate-build hg19:\n{}", bed_hg19);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_structured_reference_warns_without_false_regions() {
+    // Two strongly diverged populations (60 PopA + 60 PopB) -> high trans lambda (> 1.5),
+    // structure warning emitted, and NO false long-range regions flagged from structure alone!
+    let dir = temp_dir("ld_scan_struct");
+    let mut rng = Rng::new(9090);
+    let n_pop = 60usize;
+    let n_ld = 2 * n_pop;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+
+    for &chr in &["1", "2", "3"] {
+        for k in 0..100usize {
+            let pos = (k + 1) * 50_000;
+            bim_owned.push((chr.to_string(), format!("c{}_{}", chr, k), pos, "A".to_string(), "C".to_string()));
+            // PopA freq p1=0.15, PopB freq p2=0.85 -> unlinked SNPs correlate purely via population structure!
+            let mut row = Vec::with_capacity(n_ld);
+            for pop in 0..2 {
+                let p = if pop == 0 { 15usize } else { 85usize };
+                for _ in 0..n_pop {
+                    let a1 = usize::from(rng.gen_range(100) < p);
+                    let a2 = usize::from(rng.gen_range(100) < p);
+                    let code = match a1 + a2 {
+                        0 => 0u8,
+                        1 => 2u8,
+                        _ => 3u8,
+                    };
+                    row.push(code);
+                }
+            }
+            geno.push(row);
+        }
+    }
+
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("struct_panel");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    let out_prefix = dir.join("struct_scan");
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--r2", "0.4",
+            "--out", out_prefix.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(res.status.success(), "structured scan failed:\n{}", stderr);
+    assert!(
+        stderr.contains("WARNING: LD reference is strongly structured"),
+        "expected structure warning:\n{}",
+        stderr
+    );
+
+    let bed = fs::read_to_string(format!("{}.ldscan.regions.bed", out_prefix.display())).unwrap();
+    let data_lines: Vec<&str> = bed.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
+    assert!(
+        data_lines.is_empty(),
+        "structure alone must not flag false long-range regions, got:\n{}",
+        bed
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_known_decay_dstar_zero_hit_bound_and_min_max_kb() {
+    // Plant 250 kb LD blocks on chr1 and chr2 (every SNP within a 250 kb block is identical,
+    // independent across blocks) -> d* should recover ~250-300 kb, trans hits == 0 -> bound 3e-6,
+    // and --scan-max-kb < 1000 must be rejected.
+    let dir = temp_dir("ld_scan_decay_dstar");
+    let mut rng = Rng::new(31415);
+    let n_ld = 120usize;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+    for &chr in &["1", "2"] {
+        for blk in 0..24usize {
+            let hap: Vec<u8> = (0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect();
+            for sub in 0..10usize {
+                let pos = blk * 250_000 + sub * 25_000 + 1_000;
+                bim_owned.push((
+                    chr.to_string(),
+                    format!("c{}_b{}_{}", chr, blk, sub),
+                    pos,
+                    "A".to_string(),
+                    "C".to_string(),
+                ));
+                geno.push(hap.clone());
+            }
+        }
+    }
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("decay_panel");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    // --scan-max-kb 1000 must error (needs 3500..=50000 for 3-5 Mb cis baseline and >= 1 Mb scan)
+    let bad_res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--scan-max-kb", "1000",
+            "--out", dir.join("bad_max").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!bad_res.status.success());
+    assert!(String::from_utf8_lossy(&bad_res.stderr).contains("between 3500 and 50000"));
+
+    // Valid scan: should recover d* == 250 kb (blocks are 225 kb wide, 0 LD >= 250 kb)
+    // and report 0-hit 95% bound < 3.0e-6.
+    let out_ok = dir.join("decay_ok");
+    let ok_res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--out", out_ok.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&ok_res.stderr);
+    assert!(ok_res.status.success(), "decay scan failed:\n{}", stderr);
+    assert!(stderr.contains("< 3.0e-6 (0 hits; 95% bound)"), "{}", stderr);
+    assert!(
+        stderr.contains("--window-kb 250") || stderr.contains("--window-kb 300"),
+        "expected d* in 250-300 kb for 250 kb planted blocks:\n{}",
+        stderr
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_non_convergent_dstar_and_small_ld_warning() {
+    // Plant 3 Mb LD blocks on chr1 & chr2 with 12 LD samples (< 30) ->
+    // excess LD does NOT converge within 2 Mb, prints remaining tail & "Recommended: none",
+    // and emits the < 30 LD-samples warning.
+    let dir = temp_dir("ld_scan_nonconv");
+    let mut rng = Rng::new(77889);
+    let n_ld = 12usize;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+    for &chr in &["1", "2"] {
+        for blk in 0..3usize {
+            // Non-constant haplotype across 12 samples
+            let mut hap: Vec<u8> = (0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect();
+            hap[0] = 0;
+            hap[1] = 3;
+            for sub in 0..60usize {
+                let pos = blk * 3_500_000 + sub * 50_000 + 1_000;
+                bim_owned.push((
+                    chr.to_string(),
+                    format!("c{}_b{}_{}", chr, blk, sub),
+                    pos,
+                    "A".to_string(),
+                    "G".to_string(),
+                ));
+                geno.push(hap.clone());
+            }
+        }
+    }
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("nonconv_panel");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    let out_p = dir.join("nonconv_out");
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--out", out_p.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(res.status.success(), "nonconv scan failed:\n{}", stderr);
+    assert!(stderr.contains("WARNING: LD is estimated from only 12 sample(s)"), "{}", stderr);
+    assert!(stderr.contains("did NOT fall <= 0.01 per SNP"), "{}", stderr);
+    assert!(stderr.contains("Recommended: none"), "{}", stderr);
+    assert!(!stderr.contains("remaining = 0.0000"), "remaining tail must be non-zero:\n{}", stderr);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_single_chromosome_rejected() {
+    let dir = temp_dir("ld_scan_one_chr");
+    let mut rng = Rng::new(12345);
+    let n_ld = 40usize;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+    for k in 0..100usize {
+        bim_owned.push(("1".to_string(), format!("s{}", k), (k + 1) * 50_000, "A".to_string(), "C".to_string()));
+        geno.push((0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect());
+    }
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("one_chr");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--out", dir.join("out").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!res.status.success());
+    assert!(
+        String::from_utf8_lossy(&res.stderr).contains("at least 2 autosomes"),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ld_scan_short_chromosomes_full_coverage_note_and_bed_skips() {
+    use ldprio::plink::read_bed_regions;
+
+    let dir = temp_dir("ld_scan_short_chr");
+    let mut rng = Rng::new(54321);
+    let n_ld = 40usize;
+    let fam_owned: Vec<(String, String)> = (0..n_ld)
+        .map(|i| ("LD".to_string(), format!("M{}", i)))
+        .collect();
+    let fam_refs: Vec<(&str, &str)> = fam_owned
+        .iter()
+        .map(|(f, i)| (f.as_str(), i.as_str()))
+        .collect();
+
+    // 180 SNPs per chromosome (< default --window 200) -> full-coverage note, not "0 kb"
+    let mut bim_owned: Vec<(String, String, usize, String, String)> = Vec::new();
+    let mut geno: Vec<Vec<u8>> = Vec::new();
+    for &chr in &["1", "2"] {
+        for k in 0..180usize {
+            bim_owned.push((chr.to_string(), format!("c{}_{}", chr, k), (k + 1) * 50_000, "A".to_string(), "T".to_string()));
+            geno.push((0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect());
+        }
+    }
+    let bim_rows: Vec<(&str, &str, usize, &str, &str)> = bim_owned
+        .iter()
+        .map(|(c, id, p, a1, a2)| (c.as_str(), id.as_str(), *p, a1.as_str(), a2.as_str()))
+        .collect();
+
+    let prefix = dir.join("short_chr");
+    write_plink_fileset(&prefix, &fam_refs, &bim_rows, &geno);
+    let ld_list = dir.join("ld.txt");
+    fs::write(&ld_list, (0..n_ld).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+
+    let out_p = dir.join("short_out");
+    let res = Command::new(ldprio_bin())
+        .args([
+            "--bfile", prefix.to_str().unwrap(),
+            "--ld-samples", ld_list.to_str().unwrap(),
+            "--ld-scan",
+            "--out", out_p.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(res.status.success(), "short chr scan failed:\n{}", stderr);
+    assert!(stderr.contains("covers each chromosome in full"), "{}", stderr);
+    assert!(!stderr.contains("spans a\n   median of 0 kb"), "{}", stderr);
+
+    // Common BED quirks: header line, chrUn_*, *_random, hs37d5, and zero-length interval
+    let bed_p = dir.join("quirky.bed");
+    fs::write(
+        &bed_p,
+        "chrom\tstart\tend\tname\n\
+         chr1\t1000\t2000\tkeep_me\n\
+         chr1\t3000\t3000\tzero_len\n\
+         chrUn_gl000220\t100\t500\tunplaced\n\
+         chr1_random\t100\t500\trandom_contig\n\
+         hs37d5\t100\t500\tdecoy\n",
+    )
+    .unwrap();
+    let (regs, skipped) = read_bed_regions(&bed_p, 22).unwrap();
+    assert_eq!(regs.len(), 1);
+    assert_eq!(regs[0].name, "keep_me");
+    assert_eq!(skipped, 4);
 
     let _ = fs::remove_dir_all(&dir);
 }

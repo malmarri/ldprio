@@ -7,9 +7,18 @@ use std::time::Instant;
 
 use clap::{Parser, ValueEnum};
 
-use ldprio::ld::{build_ld_graph_window, find_backfill_candidates, Window};
-use ldprio::plink::{preview_list, resolve_samples, scan_bed, write_bed_subset, Bim, Fam, QcFilters};
+use ldprio::ld::{
+    build_ld_graph_window, count_residual_ld_within_bp, find_backfill_candidates, Window,
+};
+use ldprio::plink::{
+    preview_list, read_bed_regions, resolve_samples, scan_bed, write_bed_subset, Bim, Fam,
+    QcFilters,
+};
 use ldprio::report::{fmt_int, write_report, ReportData};
+use ldprio::scan::{
+    estimate_background, format_scan_summary, run_ld_scan, validate_scan_positions,
+    write_scan_outputs, GenomeBuild, ScanConfig,
+};
 use ldprio::select::{backfill_select, greedy_select, PriorityPool, Weighting};
 
 /// Above this many nominated samples, print a note on how they compete for LD blocks
@@ -34,6 +43,21 @@ impl From<WeightingArg> for Weighting {
     }
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum BuildArg {
+    Hg19,
+    Hg38,
+}
+
+impl From<BuildArg> for GenomeBuild {
+    fn from(b: BuildArg) -> Self {
+        match b {
+            BuildArg::Hg19 => GenomeBuild::Hg19,
+            BuildArg::Hg38 => GenomeBuild::Hg38,
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "ldprio",
@@ -50,13 +74,37 @@ struct Args {
     #[arg(long)]
     out: String,
 
-    /// Samples whose covered SNPs should be favoured
+    /// Samples whose covered SNPs should be favoured (optional under --ld-scan)
     #[arg(long = "priority-samples")]
-    priority_samples: PathBuf,
+    priority_samples: Option<PathBuf>,
 
     /// Samples LD is estimated from (high-quality diploids; at least 30 recommended)
     #[arg(long = "ld-samples")]
     ld_samples: PathBuf,
+
+    /// Diagnostic mode: scan LD decay, empirical background, and long-range LD regions (no pruning)
+    #[arg(long = "ld-scan")]
+    ld_scan: bool,
+
+    /// Maximum physical distance (kb) for --ld-scan long-range search
+    #[arg(long = "scan-max-kb", default_value_t = 5000)]
+    scan_max_kb: u64,
+
+    /// Number of random anchor SNPs for the --ld-scan decay curve
+    #[arg(long = "scan-anchors", default_value_t = 20000)]
+    scan_anchors: usize,
+
+    /// Optional human genome build to label known long-range LD regions in --ld-scan (off by default)
+    #[arg(long = "annotate-build", value_enum)]
+    annotate_build: Option<BuildArg>,
+
+    /// Exclude variants inside 0-based half-open BED regions before QC and LD pruning
+    #[arg(long = "exclude-bed")]
+    exclude_bed: Option<PathBuf>,
+
+    /// After pruning, count residual pairs with r^2 >= threshold within 1 Mb (opt-in)
+    #[arg(long = "residual-ld")]
+    residual_ld: bool,
 
     /// Window in variants (PLINK-style; counted among surviving SNPs)
     #[arg(long, default_value_t = 200)]
@@ -223,46 +271,95 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
     let weighting: Weighting = args.weighting.into();
     let mut messages: Vec<String> = Vec::new();
 
-    // ---- 1. Read .fam & .bim ------------------------------------------------
-    let fam = Fam::read(Path::new(&format!("{}.fam", args.bfile)))?;
-    let bim = Bim::read_autosomes(Path::new(&format!("{}.bim", args.bfile)), args.autosome_num)?;
-    let n_auto = bim.variants.len();
-
-    // A physical window needs real, sorted positions on every autosomal SNP
-    if let Window::Bp(_) = window {
-        let n_nopos = bim.variants.iter().filter(|v| v.pos == 0).count();
-        if n_nopos > 0 {
+    if !args.ld_scan && args.priority_samples.is_none() {
+        return Err("ERROR: --priority-samples is required unless --ld-scan is specified".to_string());
+    }
+    if args.ld_scan {
+        if !(3500..=50_000).contains(&args.scan_max_kb) {
             return Err(format!(
-                "ERROR: --window-kb needs base-pair positions, but {} autosomal SNP(s) have position 0 or none in the .bim",
-                fmt_int(n_nopos)
+                "ERROR: --scan-max-kb must be between 3500 and 50000 (needed for 3-5 Mb cis baseline and >= 1 Mb long-range scan), got {}",
+                args.scan_max_kb
             ));
         }
-        let mut last: Vec<Option<(u64, &str)>> = vec![None; args.autosome_num as usize + 1];
-        for v in &bim.variants {
-            let c = v.chrom as usize;
-            if let Some((p, prev)) = last[c] {
-                if v.pos < p {
-                    return Err(format!(
-                        "ERROR: --window-kb needs the .bim sorted by position within each chromosome; {} (chr {}, {}) comes after {} ({})\n  Sort first, e.g. plink --bfile <in> --make-bed --out <sorted>",
-                        v.id, v.chrom, v.pos, prev, p
-                    ));
-                }
-            }
-            last[c] = Some((v.pos, v.id.as_str()));
+        if args.scan_anchors == 0 {
+            return Err("ERROR: --scan-anchors must be a positive integer".to_string());
         }
+    }
+
+    // ---- 1. Read .fam & .bim ------------------------------------------------
+    let fam = Fam::read(Path::new(&format!("{}.fam", args.bfile)))?;
+    let mut bim = Bim::read_autosomes(Path::new(&format!("{}.bim", args.bfile)), args.autosome_num)?;
+    let n_auto_raw = bim.variants.len();
+
+    // Optional --exclude-bed applied right after .bim loading and before QC
+    let bed_excluded_summary: Option<String> = if let Some(ref bed_path) = args.exclude_bed {
+        let (regions, skipped_non_auto) = read_bed_regions(bed_path, args.autosome_num)?;
+        if skipped_non_auto > 0 {
+            emit(
+                &mut messages,
+                &format!(
+                    "      WARNING: --exclude-bed skipped {} non-autosomal/unplaced/zero-length region line(s) in {}",
+                    skipped_non_auto,
+                    bed_path.display()
+                ),
+            );
+        }
+        let (n_excl, per_reg) = bim.exclude_bed_regions(&regions);
+        let msg = format!(
+            "{} SNPs excluded across {} region(s) from {}",
+            fmt_int(n_excl),
+            regions.len(),
+            bed_path.display()
+        );
+        eprintln!("      --exclude-bed: {}", msg);
+        for (r, &cnt) in regions.iter().zip(&per_reg).take(10) {
+            if cnt > 0 {
+                eprintln!(
+                    "        {} ({}:{}-{}): {} SNPs",
+                    r.name, r.chrom, r.start, r.end, fmt_int(cnt)
+                );
+            }
+        }
+        if regions.len() > 10 {
+            eprintln!("        ... ({} regions total)", regions.len());
+        }
+        if bim.variants.is_empty() {
+            return Err("ERROR: no autosomal SNPs remain after --exclude-bed".to_string());
+        }
+        Some(msg)
+    } else {
+        None
+    };
+    let n_auto = bim.variants.len();
+
+    // Physical window needs sorted base-pair positions; --ld-scan and --residual-ld sort internally
+    if args.ld_scan {
+        validate_scan_positions(&bim.variants, args.autosome_num, "--ld-scan", false)?;
+    } else if matches!(window, Window::Bp(_)) {
+        validate_scan_positions(&bim.variants, args.autosome_num, "--window-kb", true)?;
+    } else if args.residual_ld {
+        validate_scan_positions(&bim.variants, args.autosome_num, "--residual-ld", false)?;
     }
     let n_fam = fam.samples.len();
 
     eprintln!("ldprio {}", version);
     eprintln!(
-        "[1/5] input: {} autosomal SNPs ({} non-autosomal dropped), {} samples",
+        "[1/5] input: {} autosomal SNPs ({} non-autosomal dropped{}), {} samples",
         fmt_int(n_auto),
-        fmt_int(bim.n_input - n_auto),
+        fmt_int(bim.n_input - n_auto_raw),
+        if n_auto < n_auto_raw {
+            format!(", {} BED-excluded", fmt_int(n_auto_raw - n_auto))
+        } else {
+            String::new()
+        },
         fmt_int(n_fam)
     );
 
     // ---- 2. Resolve samples & stream .bed (with optional LD-sample QC) ------
-    let prio_indices = resolve_samples(&args.priority_samples, &fam, "--priority-samples")?;
+    let prio_indices: Vec<usize> = match args.priority_samples {
+        Some(ref p) => resolve_samples(p, &fam, "--priority-samples")?,
+        None => Vec::new(),
+    };
     let ld_indices = resolve_samples(&args.ld_samples, &fam, "--ld-samples")?;
 
     let (min_excess_het_p, min_excess_het_fis) = match excess_het_mode {
@@ -323,6 +420,59 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
 
     if n_snps == 0 {
         return Err("ERROR: no autosomal SNPs remain after LD-sample QC filters".to_string());
+    }
+
+    // ---- Standalone --ld-scan branch (no pruning) ---------------------------
+    if args.ld_scan {
+        if args.make_bed || args.prefer_transversions || args.residual_ld || args.report {
+            eprintln!("      WARNING: pruning-only flags (--make-bed, --transv, --residual-ld, --report) are ignored under --ld-scan");
+        }
+        if ld_indices.len() < MIN_LD_SAMPLES {
+            eprintln!(
+                "      WARNING: LD is estimated from only {} sample(s). With fewer than {}, r2 estimates and LD-scan recommendations are noisy; consider a larger --ld-samples set.",
+                ld_indices.len(),
+                MIN_LD_SAMPLES
+            );
+        }
+        let prio_mask: Option<Vec<bool>> = if !prio_indices.is_empty() {
+            let pool = PriorityPool::build(&prio_calls, n_snps, weighting);
+            Some((0..n_snps).map(|k| pool.in_pool(k)).collect())
+        } else {
+            None
+        };
+        let cfg = ScanConfig {
+            r2_thresh: args.r2,
+            current_window: if args.window_kb.is_some() {
+                None
+            } else {
+                Some(args.window)
+            },
+            current_window_kb: args.window_kb,
+            scan_max_kb: args.scan_max_kb,
+            scan_anchors: args.scan_anchors,
+            annotate_build: args.annotate_build.map(Into::into),
+            n_trans_pairs: 1_000_000,
+        };
+        let res = run_ld_scan(
+            &ld_matrix,
+            &variants,
+            ld_indices.len(),
+            &cfg,
+            prio_mask.as_deref(),
+        )?;
+        eprintln!();
+        eprint!("{}", format_scan_summary(&res, &args.out));
+        let (txt_p, decay_p, bed_p) = write_scan_outputs(&args.out, &res)?;
+        eprintln!();
+        eprintln!(
+            "      wrote {}, {}, {}, {}.ldscan.moderate.bed ({:.2} s)",
+            txt_p,
+            decay_p,
+            bed_p,
+            args.out,
+            start.elapsed().as_secs_f64()
+        );
+        return Ok(());
     }
 
     // Disambiguate priority sample labels if duplicate IIDs exist across families
@@ -589,6 +739,23 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
         eprintln!("      wrote {}.{{bed,bim,fam}}", args.out);
     }
 
+    let residual_ld_summary: Option<String> = if args.residual_ld {
+        let counts = count_residual_ld_within_bp(&ld_matrix, &current, &variants, 1_000_000, args.r2);
+        let bg = estimate_background(&ld_matrix, &variants, args.r2, 1_000_000);
+        let desc = format!(
+            "{} pairs >= {} within 1 Mb ({} <= 300 kb, {} 300 kb-1 Mb; reference trans lambda={:.2})",
+            fmt_int(counts.total_hits as usize),
+            args.r2,
+            fmt_int(counts.hits_le_300kb as usize),
+            fmt_int(counts.hits_gt_300kb as usize),
+            bg.lambda
+        );
+        eprintln!("      residual LD (<= 1 Mb): {}", desc);
+        Some(desc)
+    } else {
+        None
+    };
+
     if args.report {
         let kept_calls = prio_calls.count_calls_on(&current);
         let sample_rows: Vec<(String, usize, usize)> = prio_labels
@@ -626,6 +793,8 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
                 converged,
                 samples: sample_rows,
                 tv_share: n_tv_final.map(|n_tv| (n_tv, current.len())),
+                bed_excluded: bed_excluded_summary,
+                residual_ld: residual_ld_summary,
                 messages,
             },
         )?;
