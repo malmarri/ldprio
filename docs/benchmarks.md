@@ -96,7 +96,49 @@ Full per-tier tables (including `5k`, `10k`, `20k`, `40k` raw and Holm-adjusted 
 
 ---
 
-## 5. Runtime and peak memory
+## 5. Residual LD and long-range LD in the pruned panels
+
+`ldprio` counts its `--window` among the SNPs still kept and repeats LD checks until no pair above `--r2` remains, so after pruning its window spans roughly `1–2 Mb` on the 2.14M panel, against about `300 kb` for a single 200-variant PLINK 2 pass. We measured what this does to the final panels.
+
+### More SNPs and less residual LD (`13_residual_ld.py`; `summary_data/residual_ld.tsv`)
+
+SNP pairs still above `r² = 0.4` within `1 Mb` in each final panel, computed with `plink2 --r2-unphased` on the same reference genomes used for pruning. **PLINK 2 (1 Mb)** is a control, `--indep-pairwise 1000kb 1 0.4`, that checks every pair within the distance measured. "Sites per sparse genome" is the mean number of called sites kept per nominated genome: all 91 for Southern Arc, the `5k` tier otherwise.
+
+| Dataset | PLINK 2: pairs / SNPs | PLINK 2 (1 Mb): pairs / SNPs | **`ldprio`: pairs / SNPs** | `ldprio` vs PLINK 2 (1 Mb): panel | Sites per sparse genome: `ldprio` vs PLINK 2 (1 Mb) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Southern Arc (1240k, 73 LD references) | 632 / 218,612 | 5 / 225,110 | **7 / 246,350** | +9.4% | 7,707 vs 4,992 (1.54×) |
+| Global (2.14M, 172 anchors) | 10,086 / 372,943 | 0 / 372,715 | **1,215 / 406,236** | +9.0% | 3,555 vs 1,069 (3.3×) |
+| Regional W/SC Eurasia (2.14M, 90) | 4,324 / 285,247 | 6 / 288,748 | **132 / 313,808** | +8.7% | 3,290 vs 830 (4.0×) |
+| Sub-reg. East Asia (2.14M, 120) | 780 / 220,239 | 1 / 225,896 | **2 / 245,981** | +8.9% | 2,771 vs 615 (4.5×) |
+| NW Europe (2.14M, 199) | 742 / 262,346 | 0 / 268,526 | **0 / 292,654** | +9.0% | 4,558 vs 1,147 (4.0×) |
+| East Asia (2.14M, 358) | 520 / 227,245 | 0 / 233,058 | **0 / 253,189** | +8.6% | 4,488 vs 1,044 (4.3×) |
+| Human Origins (same 5 cohorts) | 0–367 / 125,611–188,744 | 0–1 / 128,476–192,335 | **0–1 / 135,371–200,395** | +4.2% to +5.4% | 2.1–2.7× |
+
+- **Cleaner than PLINK 2's default everywhere:** `0–7` residual pairs in most datasets, against PLINK 2's `520–10,086` on 2.14M and `632` on Southern Arc. Most of PLINK 2's residual pairs on the regional 2.14M cohorts lie in the MHC (`68%` in NW Europe, `91%` in East Asia).
+- **Larger even at equal cleanliness:** PLINK 2 with a `1 Mb` window removes these pairs but keeps no more SNPs than its default, so `ldprio`'s extra `~9%` (2.14M and 1240k) or `~5%` (HO) of SNPs, and its `1.5–4.5×` more sites per sparse genome, do not come from tolerating more LD.
+- **Panel-size control:** relaxing PLINK 2 to `r² = 0.45` to match `ldprio`'s Southern Arc panel (`245,933` vs `246,350` SNPs) leaves **`25,531`** residual pairs, against **`7`** for `ldprio` at `r² = 0.40`.
+- **Not always zero:** on the two most diverse 2.14M cohorts (Global, Regional), `ldprio` leaves `1,215` and `132` pairs, all `300 kb–1 Mb` apart, beyond its window in the densest regions; that is still `8×` and `33×` fewer than PLINK 2's default.
+
+### Long-range LD in PCA loadings (`11_loadings_by_arm.py`, `12_loadings_by_arm_ho.py`)
+
+PC1–PC4 SNP loadings on the anchors of each cohort, unpruned and with each pruning arm (`smartpca` v18725, `altnormstyle: NO`, `numoutlieriter: 0`). The NW Europe and East Asia (358) cohorts have no low-coverage genomes of their own, so 16 genomes (4 per population, one per `5k/10k/20k/40k` tier) were held out, thinned and nominated. Summary: share of the top `0.1%` of |loadings| falling in the MHC (chr6:25–35 Mb) or 8p23.1 (chr8:8–12 Mb), in `summary_data/loadings_by_arm_all.tsv` (2.14M) and `summary_data/loadings_by_arm_ho_all.tsv` (HO).
+
+| Cohort, PC | Unpruned | PLINK 2 | PLINK 2 preferred | **`ldprio`** |
+| --- | ---: | ---: | ---: | ---: |
+| NW Europe 2.14M, PC2 / PC3 / PC4 | 100% / 100% / 72% | 0% / 1% / 0% | 1% / 3% / 0% | **0% / 1% / 0%** |
+| East Asia (358) 2.14M, PC2 (max \|w\|) | 100% (9.80) | 40% (7.41) | 33% (6.41) | **27% (5.67)** |
+| Sub-reg. East Asia (120) 2.14M, PC2 | 31% | 9% | 9% | **4%** |
+| East Asia (358) HO, PC2 (max \|w\|) | 50% (6.32) | 23% (5.97) | 22% (5.89) | **25% (5.86)** |
+
+- On the dense 2.14M panel, the MHC and 8p23.1 take over PC2–PC4 in NW Europe and East Asia before pruning. All three arms remove this in NW Europe; in East Asia a chr6 peak remains on PC2, weakest with `ldprio`.
+- On Human Origins, long-range LD barely registers except in East Asia (358), where all three arms leave a similar chr6 peak on PC2. Global and Regional anchors show no takeover on either panel, even unpruned.
+- Pairwise pruning cannot fully remove an MHC signal carried by many SNPs that are each below the `r²` threshold with every other kept SNP; for East Asian PCA, excluding chr6:25–35 Mb remains advisable (Price et al., 2008).
+
+Caveats: one hold-out draw and one replicate (replicate 1 of script 08) per cohort; the top-`0.1%` share is a descriptive summary, not a test.
+
+---
+
+## 6. Runtime and peak memory
 
 Full Southern Arc dataset (`1,150,639` autosomal SNPs × `5,940` individuals, `292` LD-reference samples, `--maf 0.01 --geno 0.05`, Apple M2 Pro, median of 5 runs after warm-up; 1-thread and 8-thread outputs bit-for-bit identical):
 

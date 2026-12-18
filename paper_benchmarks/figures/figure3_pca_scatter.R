@@ -20,11 +20,11 @@ ARM_TITLES <- c("plink2" = "PLINK (standard)", "p2_all" = "PLINK --indep-preferr
 
 SCALES <- list(
   list(key = "global",   tsv = "smartpca_2m_global_k9_40k_joint.tsv",
-       row_lab = "A  Global (172 anchors, n = 32)"),
+       row_lab = "A  Global (172 reference samples, n = 32)"),
   list(key = "regional", tsv = "smartpca_2m_reg_weur_40k_joint.tsv",
-       row_lab = "B  Regional West/South-Central Eurasia (90 anchors, n = 20)"),
+       row_lab = "B  Regional West/South-Central Eurasia (90 reference samples, n = 20)"),
   list(key = "eas",      tsv = "smartpca_2m_eas_k3_40k_joint.tsv",
-       row_lab = "C  Sub-regional East Asia: CHB, JPT, CDX (120 anchors, n = 24)")
+       row_lab = "C  Sub-regional East Asia: CHB, JPT, CDX (120 reference samples, n = 24)")
 )
 
 make_scatter_cell <- function(sc, arm, tier_val, show_xlab, show_ylab) {
@@ -65,8 +65,8 @@ make_scatter_cell <- function(sc, arm, tier_val, show_xlab, show_ylab) {
                shape = 21, fill = "white", colour = "#111111", size = 1.8, stroke = 0.55) +
     coord_cartesian(xlim = c(xr[1] - xpad, xr[2] + xpad), ylim = c(yr[1] - ypad, yr[2] + ypad)) +
     labs(title = hdr,
-         x = if (show_xlab) "PC1 (anchor SD)" else NULL,
-         y = if (show_ylab) "PC2 (anchor SD)" else NULL) +
+         x = if (show_xlab) "PC1 (reference SD)" else NULL,
+         y = if (show_ylab) "PC2 (reference SD)" else NULL) +
     theme_minimal(base_size = 7.8) +
     theme(
       panel.grid.minor = element_blank(),
