@@ -1,7 +1,7 @@
 # Design: `--ld-scan` and `--exclude-bed`
 
-Status: implemented in v2.6.0.
-Revision 4: requires `>= 2` polymorphic autosomes and `--scan-max-kb` in `3500–50000`; cumulative-tail `d*` (`<= 0.01` significant excess edges/SNP above the 3–5 Mb cis baseline, Poisson `p < 0.01`; explicit non-convergence output with remaining tail if not reached within 2 Mb; `[UNRELIABLE]` if `lambda > 1.5`); fixed 1 Mb long-range scan start; `--exclude-bed` included in the recommended command when strong regions are written; tiered Strong (`.ldscan.regions.bed`) vs Moderate (`.ldscan.moderate.bed` with `tier`, always written; `[PROVISIONAL]` if `lambda > 1.5`; withheld into `.ldscan.moderate.bed` on slow >1 Mb decay); `O(M log R)` merged-interval BED exclusion skipping non-autosomal/unplaced/header/zero-length lines; `--residual-ld` reports observed `<= 1 Mb` counts and trans `lambda` (no inflated post-pruning expected count).
+Status: implemented in v2.6.1.
+Revision 5: single BED output (`<out>.ldscan.regions.bed`, strong regions only; header-only with explanatory comment when withheld on slow >1 Mb decay; no separate moderate BED file). Requires `>= 2` polymorphic autosomes and `--scan-max-kb` in `3500–50000`; cumulative-tail `d*` (`<= 0.01` significant excess edges/SNP above the 3–5 Mb cis baseline, Poisson `p < 0.01`; explicit non-convergence output with remaining tail if not reached within 2 Mb; `[UNRELIABLE]` if `lambda > 1.5`); fixed 1 Mb long-range scan start; `--exclude-bed` included in the recommended command when strong regions are written; `O(M log R)` merged-interval BED exclusion skipping non-autosomal/unplaced/header/zero-length lines; `--residual-ld` reports observed `<= 1 Mb` counts and trans `lambda`.
 
 ## Motivation
 

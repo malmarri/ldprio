@@ -1577,11 +1577,10 @@ pub fn format_scan_summary(res: &ScanResult, out_prefix: &str) -> String {
                 out_prefix
             ));
             s.push_str(&format!(
-                "   {} candidate regions ({} strong-tier, {} moderate) written to {}.ldscan.moderate.bed for manual review.\n",
+                "   {} candidate regions ({} strong-tier, {} moderate) were withheld; use a more homogeneous --ld-samples reference.\n",
                 res.moderate_regions.len(),
                 n_strong_tier,
-                n_mod_tier,
-                out_prefix
+                n_mod_tier
             ));
         } else {
             s.push_str("   0 strong regions flagged.\n");
@@ -1640,9 +1639,8 @@ pub fn format_scan_summary(res: &ScanResult, out_prefix: &str) -> String {
         }
         if !res.moderate_regions.is_empty() {
             s.push_str(&format!(
-                "   + {} moderate region(s) written to {}.ldscan.moderate.bed for optional review.\n",
-                res.moderate_regions.len(),
-                out_prefix
+                "   ({} additional moderate region(s) below BED threshold omitted from BED.)\n",
+                res.moderate_regions.len()
             ));
         }
     }
@@ -1695,6 +1693,13 @@ pub fn write_scan_outputs(out_prefix: &str, res: &ScanResult) -> Result<(String,
         let f = File::create(&bed_path)
             .map_err(|e| format!("ERROR: failed to create {}: {}", bed_path, e))?;
         let mut w = BufWriter::new(f);
+        if res.cis_plateau_warning && res.regions.is_empty() && !res.moderate_regions.is_empty() {
+            writeln!(
+                w,
+                "# Regions withheld due to slow >1 Mb LD decay (admixed/related reference); use a more homogeneous --ld-samples set"
+            )
+            .map_err(|e| format!("ERROR: writing {}: {}", bed_path, e))?;
+        }
         writeln!(w, "#chrom\tstart\tend\tname\tn_pairs\texpected\tmax_dist_kb\tmax_r2")
             .map_err(|e| format!("ERROR: writing {}: {}", bed_path, e))?;
         for r in &res.regions {
@@ -1704,25 +1709,6 @@ pub fn write_scan_outputs(out_prefix: &str, res: &ScanResult) -> Result<(String,
                 r.chrom, r.start, r.end, r.name, r.n_pairs, r.expected, r.max_dist_kb, r.max_r2
             )
             .map_err(|e| format!("ERROR: writing {}: {}", bed_path, e))?;
-        }
-    }
-
-    // Always write .ldscan.moderate.bed (even if empty) so reruns never leave stale files behind
-    {
-        let mod_bed_path = format!("{}.ldscan.moderate.bed", out_prefix);
-        let f = File::create(&mod_bed_path)
-            .map_err(|e| format!("ERROR: failed to create {}: {}", mod_bed_path, e))?;
-        let mut w = BufWriter::new(f);
-        writeln!(w, "#chrom\tstart\tend\tname\tn_pairs\texpected\tmax_dist_kb\tmax_r2\ttier")
-            .map_err(|e| format!("ERROR: writing {}: {}", mod_bed_path, e))?;
-        for r in &res.moderate_regions {
-            let tier = if r.is_strong { "strong" } else { "moderate" };
-            writeln!(
-                w,
-                "{}\t{}\t{}\t{}\t{}\t{:.2}\t{}\t{:.4}\t{}",
-                r.chrom, r.start, r.end, r.name, r.n_pairs, r.expected, r.max_dist_kb, r.max_r2, tier
-            )
-            .map_err(|e| format!("ERROR: writing {}: {}", mod_bed_path, e))?;
         }
     }
 

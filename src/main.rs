@@ -465,11 +465,10 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
         let (txt_p, decay_p, bed_p) = write_scan_outputs(&args.out, &res)?;
         eprintln!();
         eprintln!(
-            "      wrote {}, {}, {}, {}.ldscan.moderate.bed ({:.2} s)",
+            "      wrote {}, {}, {} ({:.2} s)",
             txt_p,
             decay_p,
             bed_p,
-            args.out,
             start.elapsed().as_secs_f64()
         );
         return Ok(());
