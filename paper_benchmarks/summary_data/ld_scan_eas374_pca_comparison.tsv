@@ -1,0 +1,3 @@
+method	n_samples	pruned_snps	residual_pairs_1mb	residual_pairs_300kb	pc2_mhc_top01pct	pc4_mhc_top01pct	pc2_max_abs_w	pc2_kurtosis
+ldprio_window200	374	273373	NA	NA	30.0	5.9	6.58	NA
+ldprio_exclude_bed_kb750	374	271965	39	0	2.6	0.4	4.97	3.09
