@@ -40,6 +40,23 @@ curl -sL https://github.com/malmarri/ldprio/releases/latest/download/ldprio-maco
 - Sample lists: one sample per line (`IID` or `FID<TAB>IID`).
 - Only autosomes (chromosomes 1–22) are pruned and written out; for other species set the autosome count with `--autosome-num N`, as in PLINK.
 
+### Optional: check LD decay & exclude long-range LD regions
+
+On dense panels (e.g. 1240k, 2.14M, or WGS), a fixed 200-SNP window shrinks in physical span, and long-range LD blocks (such as the MHC or inversions) can still affect fine-scale PCA. You can run a fast (~2–3 s) diagnostic scan on your LD reference first:
+
+```bash
+# 1. Scan your LD reference (no pruning)
+./ldprio --bfile dataset --ld-samples ld_samples.txt --maf 0.01 --ld-scan --out scan
+
+# 2. Review scan.ldscan.txt and scan.ldscan.regions.bed, then prune with the suggested settings
+./ldprio --bfile dataset --priority-samples priority_samples.txt --ld-samples ld_samples.txt \
+    --maf 0.01 --exclude-bed scan.ldscan.regions.bed --window-kb 750 --make-bed --out dataset_pruned
+```
+
+- `--ld-scan` checks your LD reference for structure or small sample size, suggests a physical `--window-kb`, and writes any strong long-range (>1 Mb) LD regions to `scan.ldscan.regions.bed`.
+- Region labels are generic by default (`region_1`, `region_2`, …), so it works on any species (`--autosome-num N`); pass `--annotate-build hg19` or `hg38` to label known human loci (MHC, 8p23.1, 17q21.31, pericentromeric blocks).
+- `--exclude-bed` also accepts any standard BED file (e.g. Price et al., 2008 or a hand-edited list).
+
 ## How it works
 
 1. **Priority pool:** identifies SNPs covered by `--priority-samples`.
@@ -85,12 +102,12 @@ Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,15
 | `--out` | required | Output prefix |
 | `--priority-samples` | required* | Samples whose covered SNPs to favour (*optional under `--ld-scan`) |
 | `--ld-samples` | required | High-quality diploid samples for LD & QC (≥30 recommended) |
-| `--ld-scan` | off | Diagnostic mode (requires ≥2 polymorphic autosomes): empirical background (`lambda`, `p0`), 3–5 Mb cis baseline, cumulative-tail `d*` (reports non-convergence if not reached within 2 Mb; `[UNRELIABLE]` if `lambda > 1.5`), and fixed ≥1 Mb long-range LD BED (`.ldscan.regions.bed`; recommends `--exclude-bed` when regions are flagged; `[PROVISIONAL]` if structured, withheld on slow >1 Mb decay; no pruning) |
-| `--scan-max-kb` | `5000` | Maximum physical distance (kb, `3500–50000`) for `--ld-scan` long-range search and 3–5 Mb cis baseline |
-| `--scan-anchors` | `20000` | Random anchor SNPs for the `--ld-scan` decay curve |
-| `--annotate-build` | off | Optional human build (`hg19` or `hg38`) to label known long-range & pericentromeric regions |
-| `--exclude-bed` | off | Exclude 0-based half-open BED regions before QC and LD pruning (`O(M log R)` merged-interval search; skips non-autosomal/unplaced/zero-length lines) |
-| `--residual-ld` | off | After pruning, count residual pairs with r² ≥ threshold within 1 Mb alongside reference trans `lambda` |
+| `--ld-scan` | off | Check LD reference quality, recommend `--window-kb`, and write strong >1 Mb LD regions to `<out>.ldscan.regions.bed` (no pruning) |
+| `--scan-max-kb` | `5000` | Maximum search distance in kb (`3500–50000`) for `--ld-scan` |
+| `--scan-anchors` | `20000` | Random anchor SNPs sampled for the `--ld-scan` decay curve |
+| `--annotate-build` | off | Optional human build (`hg19` or `hg38`) to label known regions in `--ld-scan` |
+| `--exclude-bed` | off | Exclude variants inside 0-based BED regions before QC and LD pruning |
+| `--residual-ld` | off | After pruning, report remaining pairs with r² ≥ threshold within 1 Mb |
 | `--window` | `200` | Window size in variants |
 | `--window-kb` | off | Window as physical distance in kb (replaces `--window`) |
 | `--r2` | `0.4` | r² threshold |
