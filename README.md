@@ -130,6 +130,23 @@ Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,15
 cargo test --release
 ```
 
+## Citation
+
+If you use `ldprio`, please cite the [preprint](https://www.biorxiv.org/content/10.64898/2026.12.20.775559v1):
+
+> Almarri, M.A. and Haber, M. (2026) ldprio: coverage-aware LD pruning for low-coverage genomes. *bioRxiv*, 2026.12.20.775559. https://doi.org/10.64898/2026.12.20.775559
+
+```bibtex
+@article{almarri2026ldprio,
+  title   = {ldprio: coverage-aware {LD} pruning for low-coverage genomes},
+  author  = {Almarri, Mohamed A. and Haber, Marc},
+  journal = {bioRxiv},
+  year    = {2026},
+  doi     = {10.64898/2026.12.20.775559},
+  url     = {https://www.biorxiv.org/content/10.64898/2026.12.20.775559v1}
+}
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
