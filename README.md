@@ -4,7 +4,7 @@
 
 LD pruning that preserves the SNPs your low-coverage samples actually cover — standalone Rust binary, no PLINK or Python required.
 
-Standard `plink --indep-pairwise` picks one surviving SNP per LD block without looking at per-sample missingness, discarding most of the few sites a low-coverage or ancient sample covers. `ldprio` estimates LD from high-quality diploids (`--ld-samples`) and resolves each block by which `--priority-samples` are called there and how many sites each already has, favouring the sparsest, while keeping the output strictly LD-independent.
+Standard `plink --indep-pairwise` picks one surviving SNP per LD block without looking at per-sample missingness, discarding most of the few sites a low-coverage or ancient sample covers. `ldprio` estimates LD from high-quality samples (`--ld-samples`) and resolves each block by which `--priority-samples` are called there and how many sites each already has, favouring the sparsest, while keeping the output strictly LD-independent.
 
 <p align="center">
   <img src="docs/ld-block.svg" alt="One LD block of five redundant SNPs: high coverage samples have calls at all five, the ancient sample only at s3. plink keeps s1, leaving the ancient sample with no SNP from this block; ldprio keeps s3, so the ancient sample keeps its site. High coverage samples keep one SNP either way." width="860">
@@ -57,7 +57,7 @@ On dense panels (e.g. 1240k, 2.14M, or WGS), a fixed 200-SNP window shrinks in p
 
 - `--ld-scan` checks your LD reference for structure or small sample size, suggests a physical `--window-kb`, and writes any strong long-range (>1 Mb) LD regions to `scan.ldscan.regions.bed`.
 - Region labels are generic by default (`region_1`, `region_2`, …), so it works on any species (`--autosome-num N`); pass `--annotate-build hg19` or `hg38` to label known human loci (MHC, 8p23.1, 17q21.31, pericentromeric blocks).
-- `--exclude-bed` also accepts any standard BED file (e.g. Price et al., 2008 or a hand-edited list).
+- `--exclude-bed` also accepts any standard BED file.
 
 ## How it works
 
