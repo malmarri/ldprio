@@ -202,7 +202,6 @@ On 1240k with 292 references, a full `--ld-scan` is expected at ~5–10 s, mostl
 
 ## Decisions (former open questions)
 
-1. **d\* cut-off:** fixed at 10⁻³ excess over background; expose as `--scan-eps` only if requested.
+1. **d\* cut-off:** cumulative tail of ≤ 0.01 significant excess edges per SNP above the 3–5 Mb cis baseline (replaced the initial 10⁻³ per-distance cut-off); not exposed as a flag.
 2. **Build labels:** opt-in via `--annotate-build hg19|hg38`; no auto-detection.
 3. **`--residual-ld`:** opt-in, off by default.
-4. **Release:** v2.6 after the v2.5.1 paper is submitted; not mentioned in the manuscript. Kept ready in case reviewers ask about physical windows or long-range LD exclusion.

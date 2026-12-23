@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Benchmark (ii): Controlled coverage downsampling (20 ancient individuals with >900k 1240k sites,
 # 5 coverage tiers [5k, 15k, 30k, 60k, 120k] x 3 replicates, uniform and mixed nomination).
-# Reproduces Figure 1B and Supplementary Tables S2 and S4.
+# Reproduces Figure 1B and Supplementary Tables S4 and S5.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/../config.env"

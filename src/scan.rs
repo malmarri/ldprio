@@ -34,6 +34,10 @@ pub struct ScanConfig {
     pub scan_anchors: usize,
     pub annotate_build: Option<GenomeBuild>,
     pub n_trans_pairs: usize,
+    /// QC flags used by the scan (e.g. ` --maf 0.01`), repeated in both suggested commands
+    pub qc_flags: String,
+    /// As `qc_flags`, for flags PLINK does not have (`--excess-het`)
+    pub ldprio_only_flags: String,
 }
 
 impl Default for ScanConfig {
@@ -46,6 +50,8 @@ impl Default for ScanConfig {
             scan_anchors: 20_000,
             annotate_build: None,
             n_trans_pairs: 1_000_000,
+            qc_flags: String::new(),
+            ldprio_only_flags: String::new(),
         }
     }
 }
@@ -137,6 +143,9 @@ pub struct ScanResult {
     pub total_bed_snps: usize,
     /// Total priority-pool SNPs falling inside strong BED regions (if `--priority-samples` supplied).
     pub total_bed_priority_pool_snps: Option<usize>,
+    /// QC flags to repeat in the suggested commands (see `ScanConfig`)
+    pub qc_flags: String,
+    pub ldprio_only_flags: String,
 }
 
 const THRESH_GRID: [f64; 7] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8];
@@ -1422,6 +1431,8 @@ pub fn run_ld_scan(
         moderate_regions,
         total_bed_snps,
         total_bed_priority_pool_snps,
+        qc_flags: cfg.qc_flags.clone(),
+        ldprio_only_flags: cfg.ldprio_only_flags.clone(),
     })
 }
 
@@ -1458,12 +1469,12 @@ pub fn format_scan_summary(res: &ScanResult, out_prefix: &str) -> String {
             String::new()
         };
         s.push_str(&format!(
-            "   ldprio  {}--window-kb {} --r2 {}{}\n",
-            bed_flag, res.dstar_kb, res.r2_thresh, dstar_caveat
+            "   ldprio  {}--window-kb {} --r2 {}{}{}{}\n",
+            bed_flag, res.dstar_kb, res.r2_thresh, res.qc_flags, res.ldprio_only_flags, dstar_caveat
         ));
         s.push_str(&format!(
-            "   PLINK   --indep-pairwise {}kb 1 {}\n\n",
-            res.dstar_kb, res.r2_thresh
+            "   PLINK   --indep-pairwise {}kb 1 {}{}\n\n",
+            res.dstar_kb, res.r2_thresh, res.qc_flags
         ));
         s.push_str(&format!(
             "   Why {} kb: beyond {} kb, fewer than {} linked pairs per SNP remain (est. {:.4}).\n",
@@ -1658,6 +1669,7 @@ pub fn write_scan_outputs(out_prefix: &str, res: &ScanResult) -> Result<(String,
             .map_err(|e| format!("ERROR: failed to create {}: {}", txt_path, e))?;
         let mut w = BufWriter::new(f);
         w.write_all(format_scan_summary(res, out_prefix).as_bytes())
+            .and_then(|_| w.flush())
             .map_err(|e| format!("ERROR: writing {}: {}", txt_path, e))?;
     }
 
@@ -1687,6 +1699,8 @@ pub fn write_scan_outputs(out_prefix: &str, res: &ScanResult) -> Result<(String,
             )
             .map_err(|e| format!("ERROR: writing {}: {}", decay_path, e))?;
         }
+        w.flush()
+            .map_err(|e| format!("ERROR: writing {}: {}", decay_path, e))?;
     }
 
     {
@@ -1710,6 +1724,8 @@ pub fn write_scan_outputs(out_prefix: &str, res: &ScanResult) -> Result<(String,
             )
             .map_err(|e| format!("ERROR: writing {}: {}", bed_path, e))?;
         }
+        w.flush()
+            .map_err(|e| format!("ERROR: writing {}: {}", bed_path, e))?;
     }
 
     Ok((txt_path, decay_path, bed_path))
@@ -1731,19 +1747,30 @@ pub fn validate_scan_positions(
         ));
     }
     if require_sorted {
-        let mut last: Vec<Option<(u64, &str)>> = vec![None; autosome_num as usize + 1];
-        for v in variants {
-            let c = v.chrom as usize;
-            if let Some((p, prev)) = last[c] {
-                if v.pos < p {
-                    return Err(format!(
-                        "ERROR: {} needs the .bim sorted by position within each chromosome; {} (chr {}, {}) comes after {} ({})\n  Sort first, e.g. plink --bfile <in> --make-bed --out <sorted>",
-                        flag, v.id, v.chrom, v.pos, prev, p
-                    ));
-                }
+        validate_sorted_positions(variants, autosome_num, flag)?;
+    }
+    Ok(())
+}
+
+/// Check that positions are non-decreasing within each chromosome. Variants without a
+/// position (0) are skipped, so a .bim that has no positions at all is accepted.
+pub fn validate_sorted_positions(
+    variants: &[Variant],
+    autosome_num: u8,
+    flag: &str,
+) -> Result<(), String> {
+    let mut last: Vec<Option<(u64, &str)>> = vec![None; autosome_num as usize + 1];
+    for v in variants.iter().filter(|v| v.pos > 0) {
+        let c = v.chrom as usize;
+        if let Some((p, prev)) = last[c] {
+            if v.pos < p {
+                return Err(format!(
+                    "ERROR: {} needs the .bim sorted by position within each chromosome; {} (chr {}, {}) comes after {} ({})\n  Sort first, e.g. plink --bfile <in> --make-bed --out <sorted>",
+                    flag, v.id, v.chrom, v.pos, prev, p
+                ));
             }
-            last[c] = Some((v.pos, v.id.as_str()));
         }
+        last[c] = Some((v.pos, v.id.as_str()));
     }
     Ok(())
 }

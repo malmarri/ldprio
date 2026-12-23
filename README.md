@@ -37,6 +37,8 @@ curl -sL https://github.com/malmarri/ldprio/releases/latest/download/ldprio-maco
 ```
 
 - Writes `dataset_pruned.snplist`, plus `.bed/.bim/.fam` (`--make-bed`) and a self-contained HTML summary (`--report`).
+- **Sorted input required:** the `.bim` must be sorted by base-pair position within each chromosome; unsorted files are rejected. To sort, run `plink --bfile dataset --make-bed --out dataset_sorted` with PLINK 1.9 (PLINK 2 `--make-bed` does not sort).
+- If positions are missing (`0`), the order cannot be checked: `--window` assumes the file is already in genomic order, `--exclude-bed` cannot match those SNPs, and `--window-kb`, `--ld-scan` and `--residual-ld` stop with an error.
 - Sample lists: one sample per line (`IID` or `FID<TAB>IID`).
 - Only autosomes (chromosomes 1–22) are pruned and written out; for other species set the autosome count with `--autosome-num N`, as in PLINK.
 
@@ -98,7 +100,7 @@ Re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs**. On the full 1,15
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--bfile` | required | Input PLINK 1 prefix (`.bed/.bim/.fam`) |
+| `--bfile` | required | Input PLINK 1 prefix (`.bed/.bim/.fam`), sorted by position within each chromosome |
 | `--out` | required | Output prefix |
 | `--priority-samples` | required* | Samples whose covered SNPs to favour (*optional under `--ld-scan`) |
 | `--ld-samples` | required | High-quality diploid samples for LD & QC (≥30 recommended) |

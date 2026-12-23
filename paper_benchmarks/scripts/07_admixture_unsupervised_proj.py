@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Benchmark (v): Self-referenced unsupervised ADMIXTURE + -P projection validation
-(Figure 2A-C, Supplementary Tables S7-S8).
+(Figure 2A-C, Supplementary Table S7).
 
 Reproduces all three geographic scales at 5,000, 10,000, 20,000, and 40,000 called sites:
   --mode k9  : Global HGDP K=9 (172 anchors, 32 test genomes, 486,182 HO QC SNPs; AADR v54.1 HO)

@@ -13,7 +13,10 @@ pub struct ReportData {
     /// Physical (bp) window: the first LD pass is a verification, not a cleanup
     pub single_pass: bool,
     pub n_input: usize,
+    /// Autosomal SNPs in the input, before `--exclude-bed`
     pub n_auto: usize,
+    /// Autosomal SNPs left after `--exclude-bed` (equal to `n_auto` without it)
+    pub n_after_bed: usize,
     pub n_snps: usize,
     pub qc_dropped: usize,
     pub qc_summary: Option<String>,
@@ -267,6 +270,13 @@ pub fn write_report(path: &str, r: &ReportData) -> Result<(), String> {
     let mut steps: Vec<(String, usize, String)> = Vec::new();
     let bar_denom = r.n_auto.max(1);
     steps.push(("Autosomal SNPs in input".to_string(), r.n_auto, String::new()));
+    if r.bed_excluded.is_some() {
+        steps.push((
+            "After --exclude-bed".to_string(),
+            r.n_after_bed,
+            format!("{} excluded", fmt_int(r.n_auto.saturating_sub(r.n_after_bed))),
+        ));
+    }
     if let Some(ref qc_desc) = r.qc_summary {
         steps.push((
             "After LD-sample QC".to_string(),

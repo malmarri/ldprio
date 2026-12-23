@@ -570,7 +570,7 @@ fn test_large_scale_100k_snps_stability_and_thread_determinism() {
         let chrom = (k / snps_per_chr).min(21) + 1;
         let is_chr_start = k % snps_per_chr == 0 && k / snps_per_chr < 22;
         let (a1, a2) = alleles[(rng.next_u64() as usize) % 4];
-        writeln!(bim_w, "{}\tsnp_{}\t0\t{}\t{}\t{}", chrom, k, (k % snps_per_chr + 1) * 100, a1, a2).unwrap();
+        writeln!(bim_w, "{}\tsnp_{}\t0\t{}\t{}\t{}", chrom, k, (k - (chrom - 1) * snps_per_chr + 1) * 100, a1, a2).unwrap();
 
         row_buf.fill(0);
         // Evolve haplotypes with recombination prob 0.08 per SNP (strong local LD blocks)
@@ -1077,7 +1077,7 @@ fn test_window_kb_single_pass_independent_and_maximal_and_input_checks() {
     assert!(!res.status.success());
     assert!(String::from_utf8_lossy(&res.stderr).contains("--window-kb must be a positive number"));
 
-    // Unsorted positions rejected in kb mode (but fine for the variant-count window)
+    // Unsorted positions rejected in both window modes
     let mut swapped = bim_rows.clone();
     swapped.swap(10, 11);
     let unsorted = dir.join("unsorted");
@@ -1097,7 +1097,9 @@ fn test_window_kb_single_pass_independent_and_maximal_and_input_checks() {
     let res = base_args(&unsorted, &dir.join("o1"), true);
     assert!(!res.status.success());
     assert!(String::from_utf8_lossy(&res.stderr).contains("sorted by position"));
-    assert!(base_args(&unsorted, &dir.join("o2"), false).status.success());
+    let res = base_args(&unsorted, &dir.join("o2"), false);
+    assert!(!res.status.success());
+    assert!(String::from_utf8_lossy(&res.stderr).contains("sorted by position"));
 
     // Missing positions (0) rejected in kb mode
     let mut nopos = bim_rows.clone();
@@ -1790,5 +1792,175 @@ fn test_ld_scan_short_chromosomes_full_coverage_note_and_bed_skips() {
     assert_eq!(regs[0].name, "keep_me");
     assert_eq!(skipped, 4);
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Small two-chromosome panel with real LD: 40 diploid LD samples plus one priority sample.
+/// Returns `(fam_rows, bim_rows as (chrom, id, bp), genotypes)`.
+#[allow(clippy::type_complexity)]
+fn safety_panel() -> (Vec<(String, String)>, Vec<(String, String, usize)>, Vec<Vec<u8>>) {
+    let n_ld = 40usize;
+    let mut fam: Vec<(String, String)> = (0..n_ld).map(|i| ("LD".into(), format!("M{}", i))).collect();
+    fam.push(("ANC".into(), "A0".into()));
+    let mut rng = Rng::new(777);
+    let (mut bim, mut geno) = (Vec::new(), Vec::new());
+    for chrom in 1..=2 {
+        let mut row: Vec<u8> = (0..n_ld).map(|_| [0u8, 2, 3][rng.gen_range(3)]).collect();
+        for i in 0..150usize {
+            for g in row.iter_mut() {
+                if rng.gen_range(10) == 0 {
+                    *g = [0u8, 2, 3][rng.gen_range(3)];
+                }
+            }
+            let mut full = row.clone();
+            full.push(if i % 3 == 0 { 0 } else { 1 });
+            geno.push(full);
+            bim.push((chrom.to_string(), format!("c{}_{}", chrom, i), (i + 1) * 1000));
+        }
+    }
+    (fam, bim, geno)
+}
+
+fn write_safety_panel(prefix: &Path, bim: &[(String, String, usize)], geno: &[Vec<u8>], fam: &[(String, String)]) {
+    let f: Vec<(&str, &str)> = fam.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let b: Vec<(&str, &str, usize, &str, &str)> = bim
+        .iter()
+        .map(|(c, id, bp)| (c.as_str(), id.as_str(), *bp, "A", "C"))
+        .collect();
+    write_plink_fileset(prefix, &f, &b, geno);
+    let dir = prefix.parent().unwrap();
+    fs::write(dir.join("ld.txt"), (0..40).map(|i| format!("M{}\n", i)).collect::<String>()).unwrap();
+    fs::write(dir.join("prio.txt"), "A0\n").unwrap();
+}
+
+/// Run ldprio on `<dir>/<bfile>`; returns `(success, stderr)`.
+fn run_safety(dir: &Path, bfile: &str, out: &str, extra: &[&str]) -> (bool, String) {
+    let res = Command::new(ldprio_bin())
+        .current_dir(dir)
+        .args(["--bfile", bfile, "--out", out, "--priority-samples", "prio.txt", "--ld-samples", "ld.txt"])
+        .args(extra)
+        .output()
+        .unwrap();
+    (res.status.success(), String::from_utf8_lossy(&res.stderr).into_owned())
+}
+
+#[test]
+fn test_unsorted_bim_rejected_in_variant_window() {
+    let dir = temp_dir("unsorted_window");
+    let (fam, mut bim, mut geno) = safety_panel();
+
+    // No positions at all: order cannot be checked and is not needed for a variant window
+    let nopos: Vec<_> = bim.iter().map(|(c, id, _)| (c.clone(), id.clone(), 0usize)).collect();
+    write_safety_panel(&dir.join("nopos"), &nopos, &geno, &fam);
+    let (ok, err) = run_safety(&dir, "nopos", "out_nopos", &[]);
+    assert!(ok, "{}", err);
+
+    write_safety_panel(&dir.join("sorted"), &bim, &geno, &fam);
+    assert!(run_safety(&dir, "sorted", "out_sorted", &[]).0);
+
+    bim.swap(10, 90);
+    geno.swap(10, 90);
+    write_safety_panel(&dir.join("unsorted"), &bim, &geno, &fam);
+    let (ok, err) = run_safety(&dir, "unsorted", "out_unsorted", &[]);
+    assert!(!ok);
+    assert!(err.contains("--window needs the .bim sorted by position"), "{}", err);
+    assert!(!dir.join("out_unsorted.snplist").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn test_make_bed_never_overwrites_linked_input() {
+    let dir = temp_dir("linked_input");
+    let (fam, bim, geno) = safety_panel();
+    write_safety_panel(&dir.join("in"), &bim, &geno, &fam);
+    for ext in ["bed", "bim", "fam"] {
+        let input = dir.join(format!("in.{}", ext));
+        let before = fs::read(&input).unwrap();
+        for hard in [false, true] {
+            let out = dir.join(format!("out.{}", ext));
+            if hard {
+                fs::hard_link(&input, &out).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&input, &out).unwrap();
+            }
+            let (ok, err) = run_safety(&dir, "in", "out", &["--make-bed"]);
+            assert!(!ok, "{} (hard link: {}) was not refused", ext, hard);
+            assert!(err.contains("ERROR"), "{}", err);
+            assert_eq!(fs::read(&input).unwrap(), before, "input .{} was modified", ext);
+            fs::remove_file(&out).unwrap();
+        }
+    }
+    assert!(run_safety(&dir, "in", "out", &["--make-bed"]).0);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `/dev/full` accepts opens but fails every write, so an unflushed buffer would go unnoticed.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_failed_final_write_is_reported() {
+    let dir = temp_dir("dev_full");
+    let (fam, bim, geno) = safety_panel();
+    write_safety_panel(&dir.join("in"), &bim, &geno, &fam);
+    std::os::unix::fs::symlink("/dev/full", dir.join("a.snplist")).unwrap();
+    let (ok, err) = run_safety(&dir, "in", "a", &[]);
+    assert!(!ok && err.contains("ERROR: writing a.snplist"), "{}", err);
+    for f in ["ldscan.txt", "ldscan.decay.tsv", "ldscan.regions.bed"] {
+        let out = f.replace('.', "_");
+        std::os::unix::fs::symlink("/dev/full", dir.join(format!("{}.{}", out, f))).unwrap();
+        let (ok, err) = run_safety(&dir, "in", &out, &["--ld-scan"]);
+        assert!(!ok && err.contains(&format!("ERROR: writing {}.{}", out, f)), "{}", err);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_step_warning_report_bed_count_and_scan_command_qc_flags() {
+    let dir = temp_dir("step_report_scan");
+    let (fam, mut bim, mut geno) = safety_panel();
+    bim.push(("X".into(), "x1".into(), 5000));
+    geno.push(geno[0].clone());
+    write_safety_panel(&dir.join("in"), &bim, &geno, &fam);
+    fs::write(dir.join("r.bed"), "1\t0\t20000\tr\n").unwrap();
+
+    let (ok, err) = run_safety(&dir, "in", "o", &["--exclude-bed", "r.bed", "--report", "--step", "5"]);
+    assert!(ok, "{}", err);
+    assert!(err.contains("WARNING: --step 5 is ignored"), "{}", err);
+    let html = fs::read_to_string(dir.join("o.report.html")).unwrap();
+    assert!(html.contains("<dt>Non-autosomal SNPs dropped</dt><dd>1</dd>"));
+    assert!(html.contains("After --exclude-bed") && html.contains("20 excluded"));
+
+    let (ok, err) = run_safety(&dir, "in", "p", &[]);
+    assert!(ok && !err.contains("--step"), "{}", err);
+
+    // Two weakly linked chromosomes of 150 kb: the scan converges and prints both commands
+    let (ok, _) = run_safety(&dir, "in", "s", &["--ld-scan", "--maf", "0.02", "--geno", "0.1", "--excess-het", "1e-9"]);
+    assert!(ok);
+    let txt = fs::read_to_string(dir.join("s.ldscan.txt")).unwrap();
+    let line = |tag: &str| txt.lines().find(|l| l.trim_start().starts_with(tag)).unwrap_or("").to_string();
+    assert!(line("ldprio  ").contains("--maf 0.02 --geno 0.1 --excess-het 1e-9"), "{}", txt);
+    assert!(line("PLINK  ").contains("--maf 0.02 --geno 0.1"), "{}", txt);
+    assert!(!line("PLINK  ").contains("excess-het"), "{}", txt);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_exclude_bed_headers_and_extra_contigs() {
+    use ldprio::plink::read_bed_regions;
+    let dir = temp_dir("bed_headers");
+    let p = dir.join("r.bed");
+    for header in ["chrom\tchromStart\tchromEnd", "chr\tstart\tend", "# note\nCHR\tSTART\tEND"] {
+        fs::write(&p, format!("{}\n1\t0\t100\n", header)).unwrap();
+        let (r, skipped) = read_bed_regions(&p, 22).unwrap();
+        assert_eq!((r.len(), skipped), (1, 0), "{}", header);
+    }
+    fs::write(&p, "1\t0\t100\nchrZ\t1\t9\nW\t1\t9\nNC_007605\t1\t9\nHLA-A*01:01\t1\t9\nchrUn_KN707606v1_decoy\t1\t9\n").unwrap();
+    let (r, skipped) = read_bed_regions(&p, 22).unwrap();
+    assert_eq!((r.len(), skipped), (1, 5));
+    // A header anywhere but first, or a RefSeq autosome name, must still be an error
+    for bad in ["1\t0\t100\nchr\tstart\tend\n", "NC_000001.11\t0\t100\n"] {
+        fs::write(&p, bad).unwrap();
+        assert!(read_bed_regions(&p, 22).is_err(), "{}", bad);
+    }
     let _ = fs::remove_dir_all(&dir);
 }

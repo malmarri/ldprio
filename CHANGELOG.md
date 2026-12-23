@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.6.2
+- **Fixed:** the default `--window` mode now stops with an error if the `.bim` is not sorted by position within each chromosome (as `--window-kb` already did). Previously, linked SNPs could be kept and still be reported as "LD-independent, verified". Files without positions (0) are still accepted.
+- **Fixed:** `--make-bed` refuses to run if any output `.bed/.bim/.fam` is a symlink or hard link to an input file. Previously, a linked `.bim` or `.fam` could be emptied.
+- **Fixed:** a failed final write (e.g. a full disk) of the `.snplist` or `--ld-scan` files is now reported as an error.
+- **Fixed:** the HTML report no longer counts `--exclude-bed` SNPs as non-autosomal; they have their own step.
+- The commands suggested by `--ld-scan` now repeat the scan's `--maf`, `--geno`, `--excess-het` and `--autosome-num`.
+- `--step` prints a warning that it is ignored.
+- `--exclude-bed` accepts more header styles and skips Z, W, EBV, mitochondrial, HLA and decoy contigs.
+- Tests run on every push and before release builds.
+- Output on position-sorted input is identical to v2.6.1.
+
 ## v2.6.1
 - Simplified `--ld-scan` output to a single BED file (`<out>.ldscan.regions.bed`, strong regions only; header-only with an explanatory comment when withheld on slow >1 Mb LD decay), removing `.ldscan.moderate.bed` to avoid user confusion about which BED file to pass to `--exclude-bed`.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Benchmark (iii): Six Epipaleolithic Natufians nominated alone (1240k sites, 292 LD ref),
 # plus physical-window checks (250–1,000 kb) and PLINK 2 re-pruning independence verification.
-# Reproduces Figure 1C and Supplementary Table S5.
+# Reproduces Figure 1C and Supplementary Table S6.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/../config.env"

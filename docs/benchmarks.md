@@ -61,7 +61,7 @@ All scripts, sample lists, summary tables, and R plotting scripts to reproduce t
 | Human Origins (6.9k–65.4k sites) | 36.4% | 64.1% | **72.3%** *(sparsest: 82.4%)* |
 
 - **Strict LD independence:** re-pruning any `ldprio` output with PLINK 2 removes **0 SNPs** (PLINK 2's own output loses `0.4–0.5%` on re-pruning).
-- **Optimality:** against a clique-cover mathematical upper bound on each Natufian's LD subgraph, `ldprio` retains **≥99.81%** of the clique-cover upper bound when run per sample (`11,010 / ≤11,012` SNPs for `I1687_d`).
+- **Optimality:** against a clique-cover mathematical upper bound on each Natufian's LD subgraph, `ldprio` retains **≥99.81%** of the clique-cover upper bound when run per sample (`11,010 / ≤11,012` SNPs for `I1687_d`; script: `paper_benchmarks/scripts/05_optimality_bounds.sh`).
 
 ---
 
@@ -69,7 +69,7 @@ All scripts, sample lists, summary tables, and R plotting scripts to reproduce t
 
 Modern diploid (`.DG`) HGDP genomes (AADR v54.1 Human Origins for Global and Regional ADMIXTURE) and 1000 Genomes Project East Asian `.DG` genomes (AADR v66.2M restricted to Human Origins sites for East Asia ADMIXTURE; full 1.88M autosomal AADR v66.2M panel for all three `smartpca` scales), downsampled prior to QC and pseudo-haploidised across four rotated mixed-coverage replicates (`5k`, `10k`, `20k`, `40k`). Reference allele frequencies were learned **unsupervised** on each arm's anchors alone and held fixed (`-P`) when projecting both downsampled and full-coverage diploid test genomes onto that arm's own `.P` matrix (self-referenced TVD %; anchor shift `0.10–0.39%`). For `smartpca`, anchors, full diploid truth, and downsampled test genomes were projected in a **single joint run** per arm and replicate (`altnormstyle: NO, lsqproject: YES, newshrink: YES, numoutlieriter: 0`; `0.000000 SD` anchor mismatch). Primary endpoint: per-genome cohort mean across all four tiers; secondary endpoint: sparse stratum (`≤10k`); `40k` differences summarised with paired 95% CIs (all span zero vs PLINK preferred). Per-tier `p`-values are two-sided paired Wilcoxon signed-rank tests shown as raw `[Holm-adjusted across 4 tiers]`.
 
-### Unsupervised ADMIXTURE (Human Origins; Supplementary Tables S7–S8)
+### Unsupervised ADMIXTURE (Human Origins; Supplementary Table S7)
 
 | Scale & Summary | PLINK SNPs | Preferred SNPs | `ldprio` SNPs | PLINK TVD | Preferred TVD | **`ldprio` TVD** | Wilcoxon `p` (vs PLINK / Pref) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -80,7 +80,7 @@ Modern diploid (`.DG`) HGDP genomes (AADR v54.1 Human Origins for Global and Reg
 | Sub-reg. East Asia `K = 3`: `≤10k` (`n = 24`) | 1,687 | 2,292 | **3,915** | 15.61% | 11.52% | **8.90%** | **6.0e-7** / **0.0016** |
 | Sub-reg. East Asia `K = 3`: **All tiers (`n = 24`)** | 4,229 | 5,740 | **6,632** | 11.21% | 8.98% | **7.60%** | **2.4e-7** / **0.0096** |
 
-### Single-run joint `smartpca` v18725 (AADR v66.2M; Supplementary Table S9)
+### Single-run joint `smartpca` v18725 (AADR v66.2M; Supplementary Table S8)
 
 | Scale & Summary | PLINK SNPs | Preferred SNPs | `ldprio` SNPs | PLINK SD | Preferred SD | **`ldprio` SD** | Wilcoxon `p` (vs PLINK / Pref) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

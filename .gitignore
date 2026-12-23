@@ -6,5 +6,7 @@ __pycache__/
 /target/
 paper_benchmarks/config.env
 paper_benchmarks/thin_tool/target/
+paper_benchmarks/optimality/target/
 paper_benchmarks/figures/*.png
+!paper_benchmarks/figures/panelD_eas_pc2_2m.png
 paper_benchmarks/figures/*.pdf

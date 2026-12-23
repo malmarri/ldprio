@@ -17,7 +17,7 @@ use ldprio::plink::{
 use ldprio::report::{fmt_int, write_report, ReportData};
 use ldprio::scan::{
     estimate_background, format_scan_summary, run_ld_scan, validate_scan_positions,
-    write_scan_outputs, GenomeBuild, ScanConfig,
+    validate_sorted_positions, write_scan_outputs, GenomeBuild, ScanConfig,
 };
 use ldprio::select::{backfill_select, greedy_select, PriorityPool, Weighting};
 
@@ -63,10 +63,10 @@ impl From<BuildArg> for GenomeBuild {
     name = "ldprio",
     version,
     about = "LD pruning that preserves SNPs covered by nominated low-coverage samples (native Rust, no PLINK required).",
-    after_help = "Sample lists: one per line, 'IID' or 'FID<tab>IID'.\nOnly autosomes (chromosomes 1-22, or 1-N with --autosome-num N) are pruned and written out."
+    after_help = "Input order: the .bim must be sorted by base-pair position within each chromosome; unsorted\nfiles are rejected. To sort: plink --bfile <in> --make-bed --out <sorted> (PLINK 1.9).\nIf positions are missing (0), the order cannot be checked and --window assumes it is correct.\n\nSample lists: one per line, 'IID' or 'FID<tab>IID'.\nOnly autosomes (chromosomes 1-22, or 1-N with --autosome-num N) are pruned and written out."
 )]
 struct Args {
-    /// Input PLINK 1 prefix (.bed/.bim/.fam)
+    /// Input PLINK 1 prefix (.bed/.bim/.fam); the .bim must be sorted by position within each chromosome
     #[arg(long)]
     bfile: String,
 
@@ -115,9 +115,9 @@ struct Args {
     #[arg(long = "window-kb", conflicts_with = "window")]
     window_kb: Option<f64>,
 
-    /// Unused (kept for CLI compatibility with v1.x)
-    #[arg(long, default_value_t = 25)]
-    step: usize,
+    /// Ignored, with a warning (ldprio always checks every pair in the window; kept for v1.x compatibility)
+    #[arg(long)]
+    step: Option<usize>,
 
     /// r^2 threshold
     #[arg(long, default_value_t = 0.4)]
@@ -168,6 +168,23 @@ fn emit(messages: &mut Vec<String>, text: &str) {
     eprintln!("{}", text);
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     messages.push(collapsed);
+}
+
+/// True if both paths exist and refer to the same underlying file, following symlinks
+/// (and, on Unix, recognising hard links).
+fn same_file(a: &str, b: &str) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    }
 }
 
 fn main() {
@@ -253,7 +270,6 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
         }
     }
 
-    let abs_bfile = fs::canonicalize(format!("{}.bed", args.bfile)).ok();
     let out_path = Path::new(&args.out);
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -262,9 +278,23 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
             })?;
         }
     }
-    let abs_out_bed = fs::canonicalize(format!("{}.bed", args.out)).ok();
-    if abs_bfile.is_some() && abs_bfile == abs_out_bed {
+    if same_file(&format!("{}.bed", args.bfile), &format!("{}.bed", args.out)) {
         return Err("ERROR: --out prefix cannot match --bfile prefix".to_string());
+    }
+    // --make-bed truncates its outputs, so none of them may be a link to an input file
+    if args.make_bed && !args.ld_scan {
+        for ext in [".bed", ".bim", ".fam"] {
+            let out_file = format!("{}{}", args.out, ext);
+            for in_ext in [".bed", ".bim", ".fam"] {
+                let in_file = format!("{}{}", args.bfile, in_ext);
+                if same_file(&in_file, &out_file) {
+                    return Err(format!(
+                        "ERROR: --make-bed would overwrite its own input: {} is the same file as (or a link to) {}\n  Remove the link or choose another --out prefix.",
+                        out_file, in_file
+                    ));
+                }
+            }
+        }
     }
 
     let version = env!("CARGO_PKG_VERSION").to_string();
@@ -332,17 +362,30 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
     };
     let n_auto = bim.variants.len();
 
-    // Physical window needs sorted base-pair positions; --ld-scan and --residual-ld sort internally
+    // Both window types need a position-sorted .bim; --ld-scan and --residual-ld sort internally.
+    // A variant-count window ignores missing (0) positions, since it does not use distances.
     if args.ld_scan {
         validate_scan_positions(&bim.variants, args.autosome_num, "--ld-scan", false)?;
     } else if matches!(window, Window::Bp(_)) {
         validate_scan_positions(&bim.variants, args.autosome_num, "--window-kb", true)?;
-    } else if args.residual_ld {
-        validate_scan_positions(&bim.variants, args.autosome_num, "--residual-ld", false)?;
+    } else {
+        if args.residual_ld {
+            validate_scan_positions(&bim.variants, args.autosome_num, "--residual-ld", false)?;
+        }
+        validate_sorted_positions(&bim.variants, args.autosome_num, "--window")?;
     }
     let n_fam = fam.samples.len();
 
     eprintln!("ldprio {}", version);
+    if let Some(step) = args.step {
+        emit(
+            &mut messages,
+            &format!(
+                "      WARNING: --step {} is ignored: ldprio checks every pair within the window, so there is no step size.",
+                step
+            ),
+        );
+    }
     eprintln!(
         "[1/5] input: {} autosomal SNPs ({} non-autosomal dropped{}), {} samples",
         fmt_int(n_auto),
@@ -440,6 +483,21 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
         } else {
             None
         };
+        // Repeat the scan's QC in the suggested commands so they prune the same SNP set
+        let mut qc_flags = String::new();
+        if let Some(m) = args.maf {
+            qc_flags.push_str(&format!(" --maf {}", m));
+        }
+        if let Some(g) = args.geno {
+            qc_flags.push_str(&format!(" --geno {}", g));
+        }
+        let mut ldprio_only_flags = String::new();
+        if let Some(ref h) = args.excess_het {
+            ldprio_only_flags.push_str(&format!(" --excess-het {}", h));
+        }
+        if args.autosome_num != 22 {
+            qc_flags.push_str(&format!(" --autosome-num {}", args.autosome_num));
+        }
         let cfg = ScanConfig {
             r2_thresh: args.r2,
             current_window: if args.window_kb.is_some() {
@@ -452,6 +510,8 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
             scan_anchors: args.scan_anchors,
             annotate_build: args.annotate_build.map(Into::into),
             n_trans_pairs: 1_000_000,
+            qc_flags,
+            ldprio_only_flags,
         };
         let res = run_ld_scan(
             &ld_matrix,
@@ -704,6 +764,8 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
             writeln!(w, "{}", variants[k].id)
                 .map_err(|e| format!("ERROR: writing {}: {}", snplist_path, e))?;
         }
+        w.flush()
+            .map_err(|e| format!("ERROR: writing {}: {}", snplist_path, e))?;
     }
 
     let n_prio_final = current.iter().filter(|&&k| priority.in_pool(k)).count();
@@ -777,7 +839,8 @@ fn run(args: Args, start: Instant) -> Result<(), String> {
                 window: window.describe(),
                 single_pass: matches!(window, Window::Bp(_)),
                 n_input,
-                n_auto,
+                n_auto: n_auto_raw,
+                n_after_bed: n_auto,
                 n_snps,
                 qc_dropped: qc_stats.total_dropped(),
                 qc_summary,

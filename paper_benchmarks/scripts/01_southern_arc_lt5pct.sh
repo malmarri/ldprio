@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Benchmark (i): Southern Arc low-coverage cohort (91 newly published genomes with <5% coverage,
 # 5,004–56,693 called 1240k sites; 73 regional Western Eurasian .DG LD reference).
-# Reproduces Figure 1A, Supplementary Table S3, and Supplementary Table S6 (r² = 0.45 panel-size control).
+# Reproduces Figure 1A, Supplementary Table S2, and Supplementary Table S3 (r² = 0.45 panel-size control).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/../config.env"
@@ -33,7 +33,7 @@ done
   --ld-samples "$SL/ld_samples_regional_73.txt" --maf 0.01 --geno 0.05 \
   --window 200 --r2 0.4 --threads "$THREADS" --out "$OUT/ldprio_r40"
 
-# PLINK 2 at r2 = 0.40 and panel-size-matched r2 = 0.45 (Table S6)
+# PLINK 2 at r2 = 0.40 and panel-size-matched r2 = 0.45 (Table S3)
 for r2 in 0.4 0.45; do
   rtag="${r2/./}"
   "$PLINK2_BIN" --bfile "$OUT/sub_auto" --keep "$SL/ld_samples_regional_73.txt" \

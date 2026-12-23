@@ -374,10 +374,14 @@ fn is_known_non_autosome(chrom: &str) -> bool {
     let stripped = lower.strip_prefix("chr").unwrap_or(&lower);
     matches!(
         stripped,
-        "x" | "y" | "xy" | "m" | "mt" | "23" | "24" | "25" | "26" | "hs37d5" | "ebv"
+        "x" | "y" | "xy" | "m" | "mt" | "23" | "24" | "25" | "26" | "z" | "w" | "hs37d5" | "ebv"
+            | "nc_007605" // EBV
+            | "nc_012920" // human mitochondrion
     ) || stripped.starts_with("un_")
         || stripped.starts_with("gl0")
         || stripped.starts_with("ki2")
+        || stripped.starts_with("hla-")
+        || stripped.ends_with("_decoy")
         || stripped.ends_with("_random")
         || stripped.ends_with("_alt")
         || stripped.ends_with("_fix")
@@ -385,7 +389,7 @@ fn is_known_non_autosome(chrom: &str) -> bool {
 
 /// Read genomic intervals from a BED file (3+ whitespace-separated columns).
 /// Skips blank lines, comment/track/browser/header lines, zero-length intervals (`start == end`),
-/// and known non-autosomal/unplaced contigs (X, Y, XY, MT, M, chrUn_*, *_random, hs37d5).
+/// and known non-autosomal/unplaced contigs (X, Y, XY, Z, W, MT, M, chrUn_*, *_random, HLA-*, hs37d5).
 /// Returns `(regions, n_skipped)`. Errors on unresolvable chromosome names or `start > end`.
 pub fn read_bed_regions(path: &Path, n_autosomes: u8) -> Result<(Vec<BedRegion>, usize), String> {
     if !path.exists() {
@@ -399,6 +403,7 @@ pub fn read_bed_regions(path: &Path, n_autosomes: u8) -> Result<(Vec<BedRegion>,
     let reader = BufReader::new(file);
     let mut regions = Vec::new();
     let mut skipped = 0usize;
+    let mut seen_content = false;
     for (line_no, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| format!("ERROR: reading {}: {}", path.display(), e))?;
         let trimmed = line.trim();
@@ -418,10 +423,14 @@ pub fn read_bed_regions(path: &Path, n_autosomes: u8) -> Result<(Vec<BedRegion>,
                 fields.len()
             ));
         }
-        // Skip common unprefixed BED header line (e.g. "chrom start end ...")
-        if line_no == 0
-            && fields[0].eq_ignore_ascii_case("chrom")
-            && fields[1].eq_ignore_ascii_case("start")
+        // Skip an unprefixed header as the first content line (e.g. "chrom start end",
+        // "chr start end", "chrom chromStart chromEnd")
+        let is_first = !seen_content;
+        seen_content = true;
+        if is_first
+            && ["chrom", "chr", "chromosome"].iter().any(|h| fields[0].eq_ignore_ascii_case(h))
+            && fields[1].parse::<u64>().is_err()
+            && fields[2].parse::<u64>().is_err()
         {
             continue;
         }
