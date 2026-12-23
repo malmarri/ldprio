@@ -2,7 +2,7 @@
 # Figure 2: Downstream accuracy validation across three geographic scales
 # (Global, Regional West/South-Central Eurasia, Sub-regional East Asia)
 # Rows 1-2 (A-F): Unsupervised ADMIXTURE + -P projection (HO, self-referenced) and
-#   single-run joint EIGENSOFT smartpca v18725 (AADR 2.14M) at 5k, 10k, 20k, 40k called sites.
+#   single-run joint EIGENSOFT smartpca v18725 (AADR 2M) at 5k, 10k, 20k, 40k called sites.
 # Rows 3-5 (G-I): Single-run joint smartpca v18725 projections at 10,000 called sites
 #   across all three scales (PLINK standard | PLINK --indep-preferred | ldprio).
 #
@@ -102,23 +102,23 @@ make_panel <- function(filename, col, scale, ylab, title, panel_pct_denom, floor
     scale_colour_manual(values = COLS, labels = ARM_LABELS) +
     coord_cartesian(ylim = c(0, y_top), clip = "off") +
     geom_text(data = ann, aes(x = tf, y = y_pl, label = lab_pl, fontface = ifelse(sig_pl, "bold", "plain")),
-              inherit.aes = FALSE, colour = "#333333", size = 2.1) +
+              inherit.aes = FALSE, colour = "#333333", size = 2.65) +
     geom_text(data = ann, aes(x = tf, y = y_pr, label = lab_pr, fontface = ifelse(sig_pr, "bold", "plain")),
-              inherit.aes = FALSE, colour = "#c94c00", size = 2.1) +
+              inherit.aes = FALSE, colour = "#c94c00", size = 2.65) +
     labs(title = title, subtitle = sub_txt, x = "Downsampled called sites", y = ylab) +
-    theme_minimal(base_size = 8.0) +
+    theme_minimal(base_size = 9.4) +
     theme(
       panel.grid.minor = element_blank(),
       panel.grid.major.x = element_blank(),
       panel.grid.major.y = element_line(colour = "#ececec", linewidth = 0.35),
-      axis.line = element_line(colour = "#333333", linewidth = 0.4),
-      axis.ticks = element_line(colour = "#333333", linewidth = 0.35),
-      plot.title = element_text(face = "bold", size = 8.2, colour = "#111111", margin = margin(b = 1)),
-      plot.subtitle = element_text(size = 6.8, colour = "#444444", margin = margin(b = 3)),
-      axis.title = element_text(size = 7.6, colour = "#222222"),
-      axis.text = element_text(size = 7.0, colour = "#222222"),
+      axis.line = element_line(colour = "#333333", linewidth = 0.45),
+      axis.ticks = element_line(colour = "#333333", linewidth = 0.4),
+      plot.title = element_text(face = "bold", size = 9.8, colour = "#111111", margin = margin(b = 1.5)),
+      plot.subtitle = element_text(size = 6.0, colour = "#444444", margin = margin(b = 4)),
+      axis.title = element_text(size = 8.8, colour = "#222222"),
+      axis.text = element_text(size = 8.2, colour = "#222222"),
       legend.position = "none",
-      plot.margin = margin(4, 6, 4, 6)
+      plot.margin = margin(5, 6, 5, 6)
     )
 
   if (!is.null(floor_val)) {
@@ -185,11 +185,11 @@ pC <- make_panel("admixture_unsup_eas_k3_40k_selfref.tsv",    "tvd", 100,
                  "ADMIXTURE TVD (%)", "C  Sub-regional East Asia (K = 3, HO)", 593124, floor_val = 1.17, ymax_mult = 1.25)
 
 pD <- make_panel("smartpca_2m_global_k9_40k_joint.tsv", "dist_pc2", 1,
-                 "PC1-2 drift (reference SD)", "D  Global smartpca (2.14M)", 1878396, floor_val = 0.0091, ymax_mult = 1.26)
+                 "PC1-2 drift (reference SD)", "D  Global smartpca (2M)", 1878396, floor_val = 0.0091, ymax_mult = 1.26)
 pE <- make_panel("smartpca_2m_reg_weur_40k_joint.tsv",  "dist_pc2", 1,
-                 "PC1-2 drift (reference SD)", "E  Regional W/SC Eurasia smartpca (2.14M)", 1878396, floor_val = 0.0230, ymax_mult = 1.26)
+                 "PC1-2 drift (reference SD)", "E  Regional W/SC Eurasia smartpca (2M)", 1878396, floor_val = 0.0230, ymax_mult = 1.26)
 pF <- make_panel("smartpca_2m_eas_k3_40k_joint.tsv",    "dist_pc2", 1,
-                 "PC1-2 drift (reference SD)", "F  Sub-regional East Asia smartpca (2.14M)", 1878396, floor_val = 0.0685, ymax_mult = 1.26)
+                 "PC1-2 drift (reference SD)", "F  Sub-regional East Asia smartpca (2M)", 1878396, floor_val = 0.0685, ymax_mult = 1.26)
 
 # Shared top legend
 leg_df <- data.frame(x = 1:3, y = 1:3, arm = factor(c("plink2", "p2_all", "ldprio"), levels = c("plink2", "p2_all", "ldprio")))
@@ -201,8 +201,8 @@ p_leg <- ggplot(leg_df, aes(x = x, y = y, fill = arm, colour = arm)) +
   theme(
     legend.position = "top",
     legend.direction = "horizontal",
-    legend.text = element_text(size = 8.8, face = "bold", colour = "#222222", margin = margin(r = 14, l = 3)),
-    legend.key.size = unit(0.35, "cm")
+    legend.text = element_text(size = 10.2, face = "bold", colour = "#222222", margin = margin(r = 16, l = 4)),
+    legend.key.size = unit(0.40, "cm")
   )
 g_leg <- ggplotGrob(p_leg)
 leg_grob <- g_leg$grobs[[which(sapply(g_leg$grobs, function(x) x$name) == "guide-box")]]
@@ -225,11 +225,11 @@ draw_fig <- function() {
   print(pF, vp = viewport(layout.pos.row = 3, layout.pos.col = 3))
 }
 
-png(out_png, width = 12.2, height = 7.0, units = "in", res = 600)
+png(out_png, width = 10.6, height = 7.4, units = "in", res = 600)
 draw_fig()
 invisible(dev.off())
 
-pdf(out_pdf, width = 12.2, height = 7.0, useDingbats = FALSE)
+pdf(out_pdf, width = 10.6, height = 7.4, useDingbats = FALSE)
 draw_fig()
 invisible(dev.off())
 

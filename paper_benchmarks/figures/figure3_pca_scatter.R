@@ -5,6 +5,7 @@
 
 suppressMessages({
   library(ggplot2)
+  library(ggrepel)
   library(grid)
 })
 
@@ -53,9 +54,7 @@ make_scatter_cell <- function(sc, arm, tier_val, show_xlab, show_ylab) {
 
   ggplot() +
     geom_point(data = sub_anc, aes(x = truth_pc1, y = truth_pc2),
-               colour = "#d0d0d0", size = 0.85, alpha = 0.75) +
-    geom_text(data = anc_cent, aes(x = truth_pc1, y = truth_pc2, label = label),
-              size = 2.0, colour = "#555555", fontface = "italic", vjust = -0.7) +
+               colour = "#cccccc", size = 0.85, alpha = 0.78) +
     geom_segment(data = sub_tst,
                  aes(x = truth_pc1, y = truth_pc2, xend = down_pc1, yend = down_pc2),
                  colour = COLS[[arm]], linewidth = 0.48, alpha = 0.78) +
@@ -63,6 +62,14 @@ make_scatter_cell <- function(sc, arm, tier_val, show_xlab, show_ylab) {
                colour = COLS[[arm]], size = 1.65, alpha = 0.90) +
     geom_point(data = sub_tst, aes(x = truth_pc1, y = truth_pc2),
                shape = 21, fill = "white", colour = "#111111", size = 1.8, stroke = 0.55) +
+    geom_text_repel(
+      data = anc_cent, aes(x = truth_pc1, y = truth_pc2, label = label),
+      size = 2.35, colour = "#3a3a3a", fontface = "italic",
+      bg.color = "white", bg.r = 0.14,
+      box.padding = 0.25, point.padding = 0.20,
+      min.segment.length = 0.15, segment.size = 0.25, segment.color = "#999999",
+      max.overlaps = Inf, seed = 42
+    ) +
     coord_cartesian(xlim = c(xr[1] - xpad, xr[2] + xpad), ylim = c(yr[1] - ypad, yr[2] + ypad)) +
     labs(title = hdr,
          x = if (show_xlab) "PC1 (reference SD)" else NULL,
@@ -87,7 +94,7 @@ render_tier <- function(tier_val, out_png) {
       heights = unit(c(0.32, 0.24, 1, 0.24, 1, 0.24, 1), c("in", "in", "null", "in", "null", "in", "null"))
     )))
     grid.text(
-      sprintf("Single-run joint smartpca v18725 projections at %s called sites (AADR 2.14M; white = full diploid truth, coloured = downsampled)",
+      sprintf("Single-run joint smartpca v18725 projections at %s called sites (AADR 2M; white = full diploid truth, coloured = downsampled)",
               format(tier_val, big.mark = ",")),
       gp = gpar(fontface = "bold", fontsize = 9.2, col = "#111111"),
       vp = viewport(layout.pos.row = 1, layout.pos.col = 1:3)

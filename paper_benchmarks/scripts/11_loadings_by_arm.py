@@ -219,7 +219,7 @@ def run_panel(panel, rep, env, fig_dir):
     open(r_script, "w").write(PLOT_R)
     out_png = os.path.join(fig_dir, f"loadings_by_arm_{panel}.png")
     out_tsv = os.path.join(d, "loadings_summary.tsv")
-    title = f"{TITLES[panel]} — PC1–PC4 SNP loadings by pruning arm (100% of SNPs, numoutlieriter: 0)"
+    title = f"{TITLES[panel]} — PC1–PC4 SNP loadings by pruning method (100% of SNPs, numoutlieriter: 0)"
     subprocess.run(["Rscript", r_script, d, title, out_png, out_tsv, panel], check=True)
     return out_tsv
 
